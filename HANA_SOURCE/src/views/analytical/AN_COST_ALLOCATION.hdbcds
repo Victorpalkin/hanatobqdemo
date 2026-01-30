@@ -1,0 +1,514 @@
+namespace financial.views.analytical;
+
+using financial.views.basic::V_COST_FLOW.CostFlowBase;
+using financial.views.basic::V_COST_FLOW.CostFlowSymmetric;
+using financial.views.basic::V_COST_FLOW.CostFlowSummary;
+using financial.views.basic::V_COST_FLOW.StatisticalKeyFigures;
+using financial.entities::E_COST_CENTER.CostCenter;
+using financial.entities::E_COST_CENTER.CostCenterHierarchy;
+
+/**
+ * AN_COST_ALLOCATION - Cost Allocation Analysis View
+ *
+ * Provides cost allocation analytics with:
+ * - Allocation cycle simulation
+ * - Sender/Receiver analysis
+ * - Statistical key figures for allocation bases
+ * - Assessment vs Distribution split
+ * - Primary vs Secondary cost analysis
+ *
+ * Layer 3 - Analytical CDS View
+ */
+@Analytics.dataCategory: #CUBE
+@Analytics.query: true
+context AN_COST_ALLOCATION {
+
+    /**
+     * Allocation Summary by Cost Center
+     * Aggregated view of all allocations per cost center
+     */
+    @Analytics.dataCategory: #CUBE
+    define view AllocationSummary
+        with parameters
+            IP_CONTROLLING_AREA : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_VERSION : String(3)
+    as select from CostFlowSummary as CFS
+    {
+        @Analytics.dimension: true
+        CFS.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        CFS.CONTROLLING_AREA,
+
+        @Analytics.dimension: true
+        CFS.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        CFS.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        CFS.COST_CENTER,
+
+        CFS.COST_CENTER_NAME,
+        CFS.COST_CENTER_CATEGORY,
+
+        @Analytics.dimension: true
+        CFS.PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        CFS.FLOW_DIRECTION,
+
+        @Analytics.dimension: true
+        CFS.COST_FLOW_TYPE,
+
+        @Analytics.dimension: true
+        CFS.ALLOCATION_TYPE,
+
+        @Analytics.dimension: true
+        CFS.GL_ACCOUNT,
+
+        CFS.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        CFS.ACTIVITY_TYPE,
+
+        @Analytics.dimension: true
+        CFS.LEDGER,
+
+        @Analytics.dimension: true
+        CFS.VERSION,
+
+        @Semantics.currencyCode: true
+        CFS.LOCAL_CURRENCY,
+
+        CFS.IS_STATISTICAL,
+
+        -- Measures
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(CFS.TOTAL_AMOUNT_LC) as TOTAL_AMOUNT_LC,
+
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        sum(CFS.TOTAL_QUANTITY) as TOTAL_QUANTITY,
+
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        sum(CFS.POSTING_COUNT) as POSTING_COUNT,
+
+        -- Split by cost type
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(CFS.PRIMARY_COST_LC) as PRIMARY_COST_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(CFS.SECONDARY_COST_LC) as SECONDARY_COST_LC,
+
+        -- Split by allocation type
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(CFS.ASSESSMENT_LC) as ASSESSMENT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(CFS.DISTRIBUTION_LC) as DISTRIBUTION_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(CFS.ACTIVITY_ALLOC_LC) as ACTIVITY_ALLOC_LC
+    }
+    where CFS.CONTROLLING_AREA = :IP_CONTROLLING_AREA
+      and CFS.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and CFS.FISCAL_PERIOD = :IP_FISCAL_PERIOD
+      and CFS.VERSION = :IP_VERSION
+    group by
+        CFS.COMPANY_CODE,
+        CFS.CONTROLLING_AREA,
+        CFS.FISCAL_YEAR,
+        CFS.FISCAL_PERIOD,
+        CFS.COST_CENTER,
+        CFS.COST_CENTER_NAME,
+        CFS.COST_CENTER_CATEGORY,
+        CFS.PROFIT_CENTER,
+        CFS.FLOW_DIRECTION,
+        CFS.COST_FLOW_TYPE,
+        CFS.ALLOCATION_TYPE,
+        CFS.GL_ACCOUNT,
+        CFS.ACCOUNT_NAME,
+        CFS.ACTIVITY_TYPE,
+        CFS.LEDGER,
+        CFS.VERSION,
+        CFS.LOCAL_CURRENCY,
+        CFS.IS_STATISTICAL;
+
+    /**
+     * Sender-Receiver Analysis
+     * Shows the flow of costs between cost centers
+     */
+    @Analytics.dataCategory: #CUBE
+    define view SenderReceiverAnalysis
+        with parameters
+            IP_CONTROLLING_AREA : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_VERSION : String(3)
+    as select from CostFlowSymmetric as CFS
+    inner join CostCenter as SCC
+        on CFS.COST_CENTER = SCC.COST_CENTER_ID
+    left outer join CostCenter as RCC
+        on CFS.COUNTERPARTY_COST_CENTER = RCC.COST_CENTER_ID
+    {
+        @Analytics.dimension: true
+        CFS.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        CFS.CONTROLLING_AREA,
+
+        @Analytics.dimension: true
+        CFS.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        CFS.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        CFS.FLOW_DIRECTION,
+
+        -- Sender Information
+        @Analytics.dimension: true
+        case when CFS.FLOW_DIRECTION = 'S' then CFS.COST_CENTER else CFS.COUNTERPARTY_COST_CENTER end as SENDER_COST_CENTER,
+
+        case when CFS.FLOW_DIRECTION = 'S' then CFS.COST_CENTER_NAME else CFS.COUNTERPARTY_NAME end as SENDER_NAME,
+
+        case when CFS.FLOW_DIRECTION = 'S' then SCC.COST_CENTER_CATEGORY else RCC.COST_CENTER_CATEGORY end as SENDER_CATEGORY,
+
+        -- Receiver Information
+        @Analytics.dimension: true
+        case when CFS.FLOW_DIRECTION = 'R' then CFS.COST_CENTER else CFS.COUNTERPARTY_COST_CENTER end as RECEIVER_COST_CENTER,
+
+        case when CFS.FLOW_DIRECTION = 'R' then CFS.COST_CENTER_NAME else CFS.COUNTERPARTY_NAME end as RECEIVER_NAME,
+
+        case when CFS.FLOW_DIRECTION = 'R' then SCC.COST_CENTER_CATEGORY else RCC.COST_CENTER_CATEGORY end as RECEIVER_CATEGORY,
+
+        @Analytics.dimension: true
+        CFS.GL_ACCOUNT,
+
+        CFS.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        CFS.COST_FLOW_TYPE,
+
+        @Analytics.dimension: true
+        CFS.ALLOCATION_TYPE,
+
+        @Analytics.dimension: true
+        CFS.ACTIVITY_TYPE,
+
+        @Analytics.dimension: true
+        CFS.LEDGER,
+
+        @Analytics.dimension: true
+        CFS.VERSION,
+
+        @Semantics.currencyCode: true
+        CFS.LOCAL_CURRENCY,
+
+        -- Allocation Amount (absolute value for sender, actual for receiver)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        sum(abs(CFS.AMOUNT_LC)) as ALLOCATION_AMOUNT_LC,
+
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        sum(abs(CFS.QUANTITY)) as ALLOCATION_QUANTITY,
+
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        sum(CFS.POSTING_COUNT) as POSTING_COUNT
+    }
+    where CFS.CONTROLLING_AREA = :IP_CONTROLLING_AREA
+      and CFS.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and CFS.FISCAL_PERIOD = :IP_FISCAL_PERIOD
+      and CFS.VERSION = :IP_VERSION
+      and CFS.COUNTERPARTY_COST_CENTER is not null
+    group by
+        CFS.COMPANY_CODE,
+        CFS.CONTROLLING_AREA,
+        CFS.FISCAL_YEAR,
+        CFS.FISCAL_PERIOD,
+        CFS.FLOW_DIRECTION,
+        CFS.COST_CENTER,
+        CFS.COST_CENTER_NAME,
+        SCC.COST_CENTER_CATEGORY,
+        CFS.COUNTERPARTY_COST_CENTER,
+        CFS.COUNTERPARTY_NAME,
+        RCC.COST_CENTER_CATEGORY,
+        CFS.GL_ACCOUNT,
+        CFS.ACCOUNT_NAME,
+        CFS.COST_FLOW_TYPE,
+        CFS.ALLOCATION_TYPE,
+        CFS.ACTIVITY_TYPE,
+        CFS.LEDGER,
+        CFS.VERSION,
+        CFS.LOCAL_CURRENCY;
+
+    /**
+     * Allocation Base View
+     * Statistical key figures used as allocation bases
+     */
+    @Analytics.dataCategory: #CUBE
+    define view AllocationBase
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3)
+    as select from StatisticalKeyFigures as SKF
+    inner join CostCenter as CC
+        on SKF.COST_CENTER = CC.COST_CENTER_ID
+    {
+        @Analytics.dimension: true
+        SKF.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        SKF.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        SKF.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        SKF.STAT_KEY_FIGURE,
+
+        @Analytics.dimension: true
+        SKF.COST_CENTER,
+
+        CC.COST_CENTER_NAME,
+
+        @Analytics.dimension: true
+        CC.COST_CENTER_CATEGORY,
+
+        @Analytics.dimension: true
+        SKF.PROFIT_CENTER,
+
+        @Semantics.unitOfMeasure: true
+        SKF.UNIT_OF_MEASURE,
+
+        -- Total quantity for the period
+        @Analytics.measure: true
+        @Semantics.quantity.unitOfMeasure: 'UNIT_OF_MEASURE'
+        @DefaultAggregation: #SUM
+        sum(SKF.QUANTITY) as TOTAL_QUANTITY,
+
+        -- Percentage of total (for allocation ratio)
+        @Analytics.measure: true
+        @DefaultAggregation: #NOP
+        sum(SKF.QUANTITY) / sum(sum(SKF.QUANTITY)) over () * 100 as ALLOCATION_PERCENT
+    }
+    where SKF.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and SKF.FISCAL_PERIOD = :IP_FISCAL_PERIOD
+    group by
+        SKF.COMPANY_CODE,
+        SKF.FISCAL_YEAR,
+        SKF.FISCAL_PERIOD,
+        SKF.STAT_KEY_FIGURE,
+        SKF.COST_CENTER,
+        CC.COST_CENTER_NAME,
+        CC.COST_CENTER_CATEGORY,
+        SKF.PROFIT_CENTER,
+        SKF.UNIT_OF_MEASURE;
+
+    /**
+     * Cost Center Total Cost Analysis
+     * Complete view of cost center with primary, secondary, and net costs
+     */
+    @Analytics.dataCategory: #CUBE
+    @Analytics.query: true
+    define view CostCenterTotalCost
+        with parameters
+            IP_CONTROLLING_AREA : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_VERSION : String(3)
+    as select from AllocationSummary(
+        IP_CONTROLLING_AREA => :IP_CONTROLLING_AREA,
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_VERSION => :IP_VERSION
+    ) as ALS
+    inner join CostCenter as CC
+        on ALS.COST_CENTER = CC.COST_CENTER_ID
+    left outer join CostCenterHierarchy as CCH
+        on CC.HIERARCHY_NODE = CCH.NODE_ID
+    {
+        ALS.COMPANY_CODE,
+        ALS.CONTROLLING_AREA,
+        ALS.FISCAL_YEAR,
+        ALS.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        ALS.COST_CENTER,
+
+        ALS.COST_CENTER_NAME,
+
+        @Analytics.dimension: true
+        ALS.COST_CENTER_CATEGORY,
+
+        @Analytics.dimension: true
+        ALS.PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        CC.PARENT_COST_CENTER,
+
+        @Analytics.dimension: true
+        CCH.HIERARCHY_ID,
+
+        @Analytics.dimension: true
+        CCH.HIERARCHY_LEVEL,
+
+        @Analytics.dimension: true
+        ALS.LEDGER,
+
+        @Analytics.dimension: true
+        ALS.VERSION,
+
+        @Semantics.currencyCode: true
+        ALS.LOCAL_CURRENCY,
+
+        -- Primary Costs (directly posted)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when ALS.FLOW_DIRECTION = 'R' then ALS.PRIMARY_COST_LC else 0 end) as PRIMARY_COST_LC,
+
+        -- Secondary Costs Received (allocations in)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when ALS.FLOW_DIRECTION = 'R' then ALS.SECONDARY_COST_LC else 0 end) as SECONDARY_COST_RECEIVED_LC,
+
+        -- Secondary Costs Sent (allocations out)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when ALS.FLOW_DIRECTION = 'S' then ALS.SECONDARY_COST_LC else 0 end) as SECONDARY_COST_SENT_LC,
+
+        -- Total Input (Primary + Secondary Received)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when ALS.FLOW_DIRECTION = 'R' then ALS.TOTAL_AMOUNT_LC else 0 end) as TOTAL_INPUT_LC,
+
+        -- Total Output (Secondary Sent)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when ALS.FLOW_DIRECTION = 'S' then abs(ALS.TOTAL_AMOUNT_LC) else 0 end) as TOTAL_OUTPUT_LC,
+
+        -- Net Cost (Input - Output) - should be zero for fully allocated cost centers
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when ALS.FLOW_DIRECTION = 'R' then ALS.TOTAL_AMOUNT_LC
+                 when ALS.FLOW_DIRECTION = 'S' then -1 * abs(ALS.TOTAL_AMOUNT_LC)
+                 else 0 end) as NET_COST_LC,
+
+        -- Split by allocation type
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(ALS.ASSESSMENT_LC) as ASSESSMENT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(ALS.DISTRIBUTION_LC) as DISTRIBUTION_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(ALS.ACTIVITY_ALLOC_LC) as ACTIVITY_ALLOC_LC,
+
+        @Analytics.measure: true
+        sum(ALS.POSTING_COUNT) as POSTING_COUNT
+    }
+    group by
+        ALS.COMPANY_CODE,
+        ALS.CONTROLLING_AREA,
+        ALS.FISCAL_YEAR,
+        ALS.FISCAL_PERIOD,
+        ALS.COST_CENTER,
+        ALS.COST_CENTER_NAME,
+        ALS.COST_CENTER_CATEGORY,
+        ALS.PROFIT_CENTER,
+        CC.PARENT_COST_CENTER,
+        CCH.HIERARCHY_ID,
+        CCH.HIERARCHY_LEVEL,
+        ALS.LEDGER,
+        ALS.VERSION,
+        ALS.LOCAL_CURRENCY;
+
+    /**
+     * Allocation Efficiency Analysis
+     * Shows how well costs are being allocated out of cost centers
+     */
+    @Analytics.dataCategory: #CUBE
+    define view AllocationEfficiency
+        with parameters
+            IP_CONTROLLING_AREA : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_VERSION : String(3)
+    as select from CostCenterTotalCost(
+        IP_CONTROLLING_AREA => :IP_CONTROLLING_AREA,
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_VERSION => :IP_VERSION
+    ) as CCT
+    {
+        CCT.COMPANY_CODE,
+        CCT.CONTROLLING_AREA,
+        CCT.FISCAL_YEAR,
+        CCT.FISCAL_PERIOD,
+        CCT.COST_CENTER,
+        CCT.COST_CENTER_NAME,
+        CCT.COST_CENTER_CATEGORY,
+        CCT.PROFIT_CENTER,
+        CCT.HIERARCHY_ID,
+        CCT.HIERARCHY_LEVEL,
+        CCT.LEDGER,
+        CCT.VERSION,
+        CCT.LOCAL_CURRENCY,
+
+        CCT.PRIMARY_COST_LC,
+        CCT.SECONDARY_COST_RECEIVED_LC,
+        CCT.SECONDARY_COST_SENT_LC,
+        CCT.TOTAL_INPUT_LC,
+        CCT.TOTAL_OUTPUT_LC,
+        CCT.NET_COST_LC,
+
+        -- Allocation Rate (% of input that was allocated out)
+        @Analytics.measure: true
+        case
+            when CCT.TOTAL_INPUT_LC = 0 then 0
+            else (CCT.TOTAL_OUTPUT_LC / CCT.TOTAL_INPUT_LC) * 100
+        end as ALLOCATION_RATE_PCT,
+
+        -- Residual Rate (% of input remaining)
+        @Analytics.measure: true
+        case
+            when CCT.TOTAL_INPUT_LC = 0 then 0
+            else (CCT.NET_COST_LC / CCT.TOTAL_INPUT_LC) * 100
+        end as RESIDUAL_RATE_PCT,
+
+        -- Flag for fully allocated cost centers
+        case
+            when abs(CCT.NET_COST_LC) < 0.01 then true
+            else false
+        end as IS_FULLY_ALLOCATED,
+
+        -- Flag for cost centers with residual costs
+        case
+            when CCT.NET_COST_LC > 0.01 then true
+            else false
+        end as HAS_RESIDUAL_COST
+    };
+
+};

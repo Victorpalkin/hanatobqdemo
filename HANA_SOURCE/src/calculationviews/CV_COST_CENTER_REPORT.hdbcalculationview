@@ -1,0 +1,660 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                      id="financial.calculationviews::CV_COST_CENTER_REPORT"
+                      applyPrivilegeType="NONE"
+                      dataCategory="CUBE"
+                      schemaVersion="3.0"
+                      hierarchyGeneration="SQL"
+                      outputViewType="Aggregation"
+                      cacheInvalidationPeriod="NONE"
+                      enforceSqlExecution="false">
+
+  <descriptions defaultDescription="Cost Center Performance Report - Actual vs Plan Analysis"/>
+
+  <localVariables>
+    <!-- Input Parameters -->
+    <variable id="IP_CONTROLLING_AREA" parameter="true">
+      <descriptions defaultDescription="Controlling Area"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_FISCAL_YEAR" parameter="true">
+      <descriptions defaultDescription="Fiscal Year"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_FISCAL_PERIOD" parameter="true">
+      <descriptions defaultDescription="Fiscal Period"/>
+      <variableProperties datatype="NVARCHAR" length="3" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_TOP_N" parameter="true">
+      <descriptions defaultDescription="Top N Cost Centers"/>
+      <variableProperties datatype="INTEGER" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>10</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_COST_CENTER_CATEGORY" parameter="true">
+      <descriptions defaultDescription="Cost Center Category Filter"/>
+      <variableProperties datatype="NVARCHAR" length="1" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="true" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+  </localVariables>
+
+  <variableMappings/>
+
+  <dataSources>
+    <!-- Actual Cost Data -->
+    <DataSource id="ActualCostData">
+      <resourceUri>financial.views.analytical::AN_COST_ALLOCATION.CostCenterTotalCost</resourceUri>
+    </DataSource>
+
+    <!-- Plan Cost Data (same structure, different version) -->
+    <DataSource id="PlanCostData">
+      <resourceUri>financial.views.analytical::AN_COST_ALLOCATION.CostCenterTotalCost</resourceUri>
+    </DataSource>
+
+    <!-- Cost Center Master -->
+    <DataSource id="CostCenterMaster">
+      <resourceUri>financial.entities::E_COST_CENTER.CostCenter</resourceUri>
+    </DataSource>
+
+    <!-- Cost Center Hierarchy -->
+    <DataSource id="CostCenterHierarchy">
+      <resourceUri>financial.entities::E_COST_CENTER.CostCenterHierarchy</resourceUri>
+    </DataSource>
+  </dataSources>
+
+  <snapshotProcedures/>
+
+  <calculationViews>
+    <!-- Projection: Actual Costs (Version 000) -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_Actual"
+                     filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="VERSION"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="PRIMARY_COST_LC"/>
+        <viewAttribute id="SECONDARY_COST_RECEIVED_LC"/>
+        <viewAttribute id="SECONDARY_COST_SENT_LC"/>
+        <viewAttribute id="TOTAL_INPUT_LC"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC"/>
+        <viewAttribute id="NET_COST_LC"/>
+        <viewAttribute id="ASSESSMENT_LC"/>
+        <viewAttribute id="DISTRIBUTION_LC"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC"/>
+        <viewAttribute id="POSTING_COUNT"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="DATA_TYPE" datatype="NVARCHAR" length="10">
+          <formula>'ACTUAL'</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="ActualCostData"/>
+      <filter>&quot;VERSION&quot; = '000'</filter>
+    </calculationView>
+
+    <!-- Projection: Plan Costs (Version 001) -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_Plan"
+                     filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="VERSION"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="PRIMARY_COST_LC"/>
+        <viewAttribute id="SECONDARY_COST_RECEIVED_LC"/>
+        <viewAttribute id="SECONDARY_COST_SENT_LC"/>
+        <viewAttribute id="TOTAL_INPUT_LC"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC"/>
+        <viewAttribute id="NET_COST_LC"/>
+        <viewAttribute id="ASSESSMENT_LC"/>
+        <viewAttribute id="DISTRIBUTION_LC"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC"/>
+        <viewAttribute id="POSTING_COUNT"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="DATA_TYPE" datatype="NVARCHAR" length="10">
+          <formula>'PLAN'</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="PlanCostData"/>
+      <filter>&quot;VERSION&quot; = '001'</filter>
+    </calculationView>
+
+    <!-- Union Node: Combine Actual and Plan -->
+    <calculationView xsi:type="Calculation:UnionView" id="Union_ActualPlan">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="DATA_TYPE"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="PRIMARY_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="SECONDARY_COST_RECEIVED_LC" aggregationType="sum"/>
+        <viewAttribute id="SECONDARY_COST_SENT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_INPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="NET_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="ASSESSMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="DISTRIBUTION_LC" aggregationType="sum"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC" aggregationType="sum"/>
+        <viewAttribute id="POSTING_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="Projection_Actual" emptyUnionBehavior="NO_ROW">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COMPANY_CODE" source="COMPANY_CODE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="CONTROLLING_AREA" source="CONTROLLING_AREA"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FISCAL_YEAR" source="FISCAL_YEAR"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FISCAL_PERIOD" source="FISCAL_PERIOD"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER" source="COST_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER_NAME" source="COST_CENTER_NAME"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER_CATEGORY" source="COST_CENTER_CATEGORY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PROFIT_CENTER" source="PROFIT_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PARENT_COST_CENTER" source="PARENT_COST_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_ID" source="HIERARCHY_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_LEVEL" source="HIERARCHY_LEVEL"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="LEDGER" source="LEDGER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DATA_TYPE" source="DATA_TYPE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="LOCAL_CURRENCY" source="LOCAL_CURRENCY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PRIMARY_COST_LC" source="PRIMARY_COST_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="SECONDARY_COST_RECEIVED_LC" source="SECONDARY_COST_RECEIVED_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="SECONDARY_COST_SENT_LC" source="SECONDARY_COST_SENT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="TOTAL_INPUT_LC" source="TOTAL_INPUT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="TOTAL_OUTPUT_LC" source="TOTAL_OUTPUT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="NET_COST_LC" source="NET_COST_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="ASSESSMENT_LC" source="ASSESSMENT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DISTRIBUTION_LC" source="DISTRIBUTION_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="ACTIVITY_ALLOC_LC" source="ACTIVITY_ALLOC_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="POSTING_COUNT" source="POSTING_COUNT"/>
+      </input>
+      <input node="Projection_Plan" emptyUnionBehavior="NO_ROW">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COMPANY_CODE" source="COMPANY_CODE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="CONTROLLING_AREA" source="CONTROLLING_AREA"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FISCAL_YEAR" source="FISCAL_YEAR"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FISCAL_PERIOD" source="FISCAL_PERIOD"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER" source="COST_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER_NAME" source="COST_CENTER_NAME"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER_CATEGORY" source="COST_CENTER_CATEGORY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PROFIT_CENTER" source="PROFIT_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PARENT_COST_CENTER" source="PARENT_COST_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_ID" source="HIERARCHY_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_LEVEL" source="HIERARCHY_LEVEL"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="LEDGER" source="LEDGER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DATA_TYPE" source="DATA_TYPE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="LOCAL_CURRENCY" source="LOCAL_CURRENCY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PRIMARY_COST_LC" source="PRIMARY_COST_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="SECONDARY_COST_RECEIVED_LC" source="SECONDARY_COST_RECEIVED_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="SECONDARY_COST_SENT_LC" source="SECONDARY_COST_SENT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="TOTAL_INPUT_LC" source="TOTAL_INPUT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="TOTAL_OUTPUT_LC" source="TOTAL_OUTPUT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="NET_COST_LC" source="NET_COST_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="ASSESSMENT_LC" source="ASSESSMENT_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DISTRIBUTION_LC" source="DISTRIBUTION_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="ACTIVITY_ALLOC_LC" source="ACTIVITY_ALLOC_LC"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="POSTING_COUNT" source="POSTING_COUNT"/>
+      </input>
+    </calculationView>
+
+    <!-- Aggregation with Variance Calculations -->
+    <calculationView xsi:type="Calculation:AggregationView" id="Aggregation_WithVariance">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="DATA_TYPE"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="PRIMARY_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="SECONDARY_COST_RECEIVED_LC" aggregationType="sum"/>
+        <viewAttribute id="SECONDARY_COST_SENT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_INPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="NET_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="ASSESSMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="DISTRIBUTION_LC" aggregationType="sum"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC" aggregationType="sum"/>
+        <viewAttribute id="POSTING_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <!-- Actual values (only when DATA_TYPE = 'ACTUAL') -->
+        <calculatedViewAttribute id="ACTUAL_TOTAL_COST" datatype="DECIMAL" length="23" scale="2">
+          <formula>CASE &quot;DATA_TYPE&quot; WHEN 'ACTUAL' THEN &quot;TOTAL_INPUT_LC&quot; ELSE 0 END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Plan values (only when DATA_TYPE = 'PLAN') -->
+        <calculatedViewAttribute id="PLAN_TOTAL_COST" datatype="DECIMAL" length="23" scale="2">
+          <formula>CASE &quot;DATA_TYPE&quot; WHEN 'PLAN' THEN &quot;TOTAL_INPUT_LC&quot; ELSE 0 END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Actual Primary Cost -->
+        <calculatedViewAttribute id="ACTUAL_PRIMARY_COST" datatype="DECIMAL" length="23" scale="2">
+          <formula>CASE &quot;DATA_TYPE&quot; WHEN 'ACTUAL' THEN &quot;PRIMARY_COST_LC&quot; ELSE 0 END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Plan Primary Cost -->
+        <calculatedViewAttribute id="PLAN_PRIMARY_COST" datatype="DECIMAL" length="23" scale="2">
+          <formula>CASE &quot;DATA_TYPE&quot; WHEN 'PLAN' THEN &quot;PRIMARY_COST_LC&quot; ELSE 0 END</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="Union_ActualPlan"/>
+    </calculationView>
+
+    <!-- Rank Node: Top N Cost Centers by Total Cost -->
+    <calculationView xsi:type="Calculation:RankView" id="Rank_TopN">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="ACTUAL_TOTAL_COST" aggregationType="sum"/>
+        <viewAttribute id="PLAN_TOTAL_COST" aggregationType="sum"/>
+        <viewAttribute id="ACTUAL_PRIMARY_COST" aggregationType="sum"/>
+        <viewAttribute id="PLAN_PRIMARY_COST" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_INPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="NET_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="ASSESSMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="DISTRIBUTION_LC" aggregationType="sum"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC" aggregationType="sum"/>
+        <viewAttribute id="POSTING_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <!-- Variance = Actual - Plan -->
+        <calculatedViewAttribute id="VARIANCE_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;ACTUAL_TOTAL_COST&quot; - &quot;PLAN_TOTAL_COST&quot;</formula>
+        </calculatedViewAttribute>
+
+        <!-- Variance Percent = (Actual - Plan) / Plan * 100 -->
+        <calculatedViewAttribute id="VARIANCE_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>CASE WHEN &quot;PLAN_TOTAL_COST&quot; = 0 THEN 0
+                       ELSE (&quot;ACTUAL_TOTAL_COST&quot; - &quot;PLAN_TOTAL_COST&quot;) / &quot;PLAN_TOTAL_COST&quot; * 100
+                  END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Primary Cost Variance -->
+        <calculatedViewAttribute id="PRIMARY_VARIANCE_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;ACTUAL_PRIMARY_COST&quot; - &quot;PLAN_PRIMARY_COST&quot;</formula>
+        </calculatedViewAttribute>
+
+        <!-- Budget Utilization = Actual / Plan * 100 -->
+        <calculatedViewAttribute id="BUDGET_UTILIZATION_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>CASE WHEN &quot;PLAN_TOTAL_COST&quot; = 0 THEN 0
+                       ELSE &quot;ACTUAL_TOTAL_COST&quot; / &quot;PLAN_TOTAL_COST&quot; * 100
+                  END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Allocation Efficiency = Output / Input * 100 -->
+        <calculatedViewAttribute id="ALLOCATION_EFFICIENCY_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>CASE WHEN &quot;TOTAL_INPUT_LC&quot; = 0 THEN 0
+                       ELSE &quot;TOTAL_OUTPUT_LC&quot; / &quot;TOTAL_INPUT_LC&quot; * 100
+                  END</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="Aggregation_WithVariance"/>
+      <rankingFilter type="RANK" offset="0" offsetReference="FRONT" dynamicPartitionAttributes="false">
+        <order byViewAttributeName="ACTUAL_TOTAL_COST" direction="DESC"/>
+        <rankThreshold>
+          <value>$$IP_TOP_N$$</value>
+        </rankThreshold>
+        <rankViewAttributeName>COST_CENTER_RANK</rankViewAttributeName>
+      </rankingFilter>
+    </calculationView>
+
+    <!-- Join with Cost Center Hierarchy -->
+    <calculationView xsi:type="Calculation:JoinView" id="Join_Hierarchy"
+                     joinType="leftOuter"
+                     cardinality="CN_1"
+                     dynamicJoin="false">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="HIERARCHY_NODE_NAME"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="ACTUAL_TOTAL_COST" aggregationType="sum"/>
+        <viewAttribute id="PLAN_TOTAL_COST" aggregationType="sum"/>
+        <viewAttribute id="ACTUAL_PRIMARY_COST" aggregationType="sum"/>
+        <viewAttribute id="PLAN_PRIMARY_COST" aggregationType="sum"/>
+        <viewAttribute id="VARIANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="VARIANCE_PCT" aggregationType="avg"/>
+        <viewAttribute id="PRIMARY_VARIANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="BUDGET_UTILIZATION_PCT" aggregationType="avg"/>
+        <viewAttribute id="ALLOCATION_EFFICIENCY_PCT" aggregationType="avg"/>
+        <viewAttribute id="TOTAL_INPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="NET_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="ASSESSMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="DISTRIBUTION_LC" aggregationType="sum"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC" aggregationType="sum"/>
+        <viewAttribute id="POSTING_COUNT" aggregationType="sum"/>
+        <viewAttribute id="COST_CENTER_RANK" aggregationType="min"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="Rank_TopN">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER" source="COST_CENTER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_ID" source="HIERARCHY_ID"/>
+      </input>
+      <input node="CostCenterHierarchy">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COST_CENTER" source="COST_CENTER_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_NODE_NAME" source="NODE_NAME"/>
+      </input>
+      <joinAttribute name="COST_CENTER"/>
+    </calculationView>
+
+    <!-- Final Aggregation -->
+    <calculationView xsi:type="Calculation:AggregationView" id="Aggregation_Final"
+                     filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="COST_CENTER_NAME"/>
+        <viewAttribute id="COST_CENTER_CATEGORY"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PARENT_COST_CENTER"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="HIERARCHY_NODE_NAME"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="ACTUAL_TOTAL_COST" aggregationType="sum"/>
+        <viewAttribute id="PLAN_TOTAL_COST" aggregationType="sum"/>
+        <viewAttribute id="ACTUAL_PRIMARY_COST" aggregationType="sum"/>
+        <viewAttribute id="PLAN_PRIMARY_COST" aggregationType="sum"/>
+        <viewAttribute id="VARIANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="VARIANCE_PCT" aggregationType="avg"/>
+        <viewAttribute id="PRIMARY_VARIANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="BUDGET_UTILIZATION_PCT" aggregationType="avg"/>
+        <viewAttribute id="ALLOCATION_EFFICIENCY_PCT" aggregationType="avg"/>
+        <viewAttribute id="TOTAL_INPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="TOTAL_OUTPUT_LC" aggregationType="sum"/>
+        <viewAttribute id="NET_COST_LC" aggregationType="sum"/>
+        <viewAttribute id="ASSESSMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="DISTRIBUTION_LC" aggregationType="sum"/>
+        <viewAttribute id="ACTIVITY_ALLOC_LC" aggregationType="sum"/>
+        <viewAttribute id="POSTING_COUNT" aggregationType="sum"/>
+        <viewAttribute id="COST_CENTER_RANK" aggregationType="min"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="Join_Hierarchy"/>
+      <filter>(&quot;COST_CENTER_CATEGORY&quot; = '$$IP_COST_CENTER_CATEGORY$$' OR '$$IP_COST_CENTER_CATEGORY$$' = '')</filter>
+    </calculationView>
+  </calculationViews>
+
+  <logicalModel id="Aggregation_Final">
+    <attributes>
+      <attribute id="COMPANY_CODE" order="1" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Company Code"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="COMPANY_CODE"/>
+      </attribute>
+      <attribute id="CONTROLLING_AREA" order="2" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Controlling Area"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="CONTROLLING_AREA"/>
+      </attribute>
+      <attribute id="FISCAL_YEAR" order="3" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Fiscal Year"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="FISCAL_YEAR"/>
+      </attribute>
+      <attribute id="FISCAL_PERIOD" order="4" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Fiscal Period"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="FISCAL_PERIOD"/>
+      </attribute>
+      <attribute id="COST_CENTER" order="5" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Cost Center"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="COST_CENTER"/>
+      </attribute>
+      <attribute id="COST_CENTER_NAME" order="6" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Cost Center Name"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="COST_CENTER_NAME"/>
+      </attribute>
+      <attribute id="COST_CENTER_CATEGORY" order="7" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Category"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="COST_CENTER_CATEGORY"/>
+      </attribute>
+      <attribute id="PROFIT_CENTER" order="8" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Profit Center"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="PROFIT_CENTER"/>
+      </attribute>
+      <attribute id="PARENT_COST_CENTER" order="9" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Parent Cost Center"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="PARENT_COST_CENTER"/>
+      </attribute>
+      <attribute id="HIERARCHY_ID" order="10" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy ID"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="HIERARCHY_ID"/>
+      </attribute>
+      <attribute id="HIERARCHY_LEVEL" order="11" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy Level"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="HIERARCHY_LEVEL"/>
+      </attribute>
+      <attribute id="HIERARCHY_NODE_NAME" order="12" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy Node Name"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="HIERARCHY_NODE_NAME"/>
+      </attribute>
+      <attribute id="LEDGER" order="13" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Ledger"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="LEDGER"/>
+      </attribute>
+      <attribute id="LOCAL_CURRENCY" order="14" semanticType="currencyCode" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Currency"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="LOCAL_CURRENCY"/>
+      </attribute>
+      <attribute id="COST_CENTER_RANK" order="15" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Cost Center Rank"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="COST_CENTER_RANK"/>
+      </attribute>
+    </attributes>
+
+    <calculatedAttributes/>
+
+    <baseMeasures>
+      <measure id="ACTUAL_TOTAL_COST" order="16" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Actual Total Cost"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="ACTUAL_TOTAL_COST"/>
+      </measure>
+      <measure id="PLAN_TOTAL_COST" order="17" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Plan Total Cost"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PLAN_TOTAL_COST"/>
+      </measure>
+      <measure id="ACTUAL_PRIMARY_COST" order="18" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Actual Primary Cost"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="ACTUAL_PRIMARY_COST"/>
+      </measure>
+      <measure id="PLAN_PRIMARY_COST" order="19" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Plan Primary Cost"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PLAN_PRIMARY_COST"/>
+      </measure>
+      <measure id="VARIANCE_LC" order="20" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Variance (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="VARIANCE_LC"/>
+      </measure>
+      <measure id="VARIANCE_PCT" order="21" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Variance %"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="VARIANCE_PCT"/>
+      </measure>
+      <measure id="PRIMARY_VARIANCE_LC" order="22" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Primary Variance (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PRIMARY_VARIANCE_LC"/>
+      </measure>
+      <measure id="BUDGET_UTILIZATION_PCT" order="23" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Budget Utilization %"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="BUDGET_UTILIZATION_PCT"/>
+      </measure>
+      <measure id="ALLOCATION_EFFICIENCY_PCT" order="24" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Allocation Efficiency %"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="ALLOCATION_EFFICIENCY_PCT"/>
+      </measure>
+      <measure id="TOTAL_INPUT_LC" order="25" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Total Input"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="TOTAL_INPUT_LC"/>
+      </measure>
+      <measure id="TOTAL_OUTPUT_LC" order="26" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Total Output"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="TOTAL_OUTPUT_LC"/>
+      </measure>
+      <measure id="NET_COST_LC" order="27" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Net Cost"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="NET_COST_LC"/>
+      </measure>
+      <measure id="ASSESSMENT_LC" order="28" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Assessment"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="ASSESSMENT_LC"/>
+      </measure>
+      <measure id="DISTRIBUTION_LC" order="29" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Distribution"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="DISTRIBUTION_LC"/>
+      </measure>
+      <measure id="ACTIVITY_ALLOC_LC" order="30" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Activity Allocation"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="ACTIVITY_ALLOC_LC"/>
+      </measure>
+      <measure id="POSTING_COUNT" order="31" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Posting Count"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="POSTING_COUNT"/>
+      </measure>
+    </baseMeasures>
+
+    <calculatedMeasures/>
+    <restrictedMeasures/>
+    <sortAttributes/>
+
+    <localDimensions>
+      <!-- Cost Center Hierarchy -->
+      <localDimension id="CostCenterHierarchy">
+        <attributeRef xsi:type="DataFoundation:Attribute">COST_CENTER</attributeRef>
+        <hierarchies>
+          <hierarchy xsi:type="Dimension:ParentChildHierarchy"
+                     id="CostCenterHierarchy_ParentChild"
+                     aggregateAllNodes="true"
+                     orphanedNodesHandling="ROOT_NODES"
+                     rootNodeVisibility="ADD_ROOT_NODE"
+                     cacheEnabled="true"
+                     cycleHandling="BREAKUP"
+                     emptyValueIsNull="true">
+            <descriptions defaultDescription="Cost Center Hierarchy"/>
+            <unassignedMemberProperties mode="FALSE"/>
+            <attributeParentPair attribute="COST_CENTER" parentAttribute="PARENT_COST_CENTER"/>
+          </hierarchy>
+        </hierarchies>
+      </localDimension>
+    </localDimensions>
+  </logicalModel>
+
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="328" y="112"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Projection_Actual" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="92" y="676"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Projection_Plan" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="302" y="676"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Union_ActualPlan" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="197" y="556"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Aggregation_WithVariance" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="197" y="456"/>
+        <rectangleSize height="30" width="180"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Rank_TopN" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="197" y="356"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Join_Hierarchy" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="197" y="256"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Aggregation_Final" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="197" y="176"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+    </shapes>
+  </layout>
+
+</Calculation:scenario>

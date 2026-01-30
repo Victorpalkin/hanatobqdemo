@@ -1,0 +1,218 @@
+namespace financial.entities;
+
+/**
+ * Account Hierarchy for Financial Statement Structure
+ * Defines hierarchical structure for Balance Sheet and Income Statement
+ */
+@Analytics.dataCategory: #DIMENSION
+context E_ACCOUNT_HIERARCHY {
+
+    /**
+     * Hierarchy Type
+     */
+    type HierarchyType : String(2) enum {
+        BALANCE_SHEET = 'BS';
+        INCOME_STATEMENT = 'IS';
+        CASH_FLOW = 'CF';
+        MANAGEMENT = 'MG';
+    };
+
+    /**
+     * Node Type
+     */
+    type NodeType : String(1) enum {
+        GROUP = 'G';      // Grouping node (no postings)
+        ACCOUNT = 'A';    // Leaf node linked to GL account
+        CALCULATED = 'C'; // Calculated node (formula)
+    };
+
+    /**
+     * Account Hierarchy Definition
+     * Defines the overall hierarchy structure
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity HierarchyDefinition {
+        @Semantics.businessKey: true
+        key HIERARCHY_ID        : String(20) not null;
+
+        @Semantics.text: true
+        HIERARCHY_NAME          : String(40);
+
+        HIERARCHY_DESCRIPTION   : String(100);
+
+        HIERARCHY_TYPE          : HierarchyType not null;
+
+        // Chart of accounts this hierarchy applies to
+        @Analytics.dimension: true
+        CHART_OF_ACCOUNTS       : String(4);
+
+        // Validity period
+        VALID_FROM              : LocalDate default '1900-01-01';
+        VALID_TO                : LocalDate default '9999-12-31';
+
+        // Version for multiple versions of same hierarchy
+        VERSION                 : String(3) default '001';
+
+        // Status
+        IS_ACTIVE               : Boolean default true;
+        IS_DEFAULT              : Boolean default false;
+
+        // Root node ID
+        ROOT_NODE_ID            : String(20);
+
+        // Maximum depth of hierarchy
+        MAX_LEVEL               : Integer;
+
+        // Audit fields
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.user.createdBy: true
+        CREATED_BY              : String(12);
+
+        @Semantics.systemDateTime.lastChangedAt: true
+        CHANGED_AT              : UTCTimestamp;
+    };
+
+    /**
+     * Account Hierarchy Node
+     * Individual nodes in the hierarchy
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity HierarchyNode {
+        key HIERARCHY_ID        : String(20) not null;
+
+        @Semantics.businessKey: true
+        key NODE_ID             : String(20) not null;
+
+        PARENT_NODE_ID          : String(20);
+
+        @Semantics.text: true
+        NODE_NAME               : String(60);
+
+        NODE_DESCRIPTION        : String(200);
+
+        // Type of node
+        NODE_TYPE               : NodeType not null;
+
+        // Hierarchy level (1 = top level)
+        @Analytics.dimension: true
+        LEVEL                   : Integer not null;
+
+        // Financial Statement Line Item code
+        @Analytics.dimension: true
+        FS_LINE_ITEM            : String(20);
+
+        // Sequence number for ordering within parent
+        SEQUENCE_NUMBER         : Integer default 0;
+
+        // Sign indicator for aggregation
+        // '+' = Add, '-' = Subtract
+        SIGN_INDICATOR          : String(1) default '+';
+
+        // Formula for calculated nodes
+        FORMULA                 : String(500);
+
+        // Linked GL account range (for account nodes)
+        FROM_ACCOUNT            : String(10);
+        TO_ACCOUNT              : String(10);
+
+        // Single account link (alternative to range)
+        GL_ACCOUNT              : String(10);
+
+        // Display settings
+        IS_VISIBLE              : Boolean default true;
+        IS_SUBTOTAL             : Boolean default false;
+        IS_TOTAL                : Boolean default false;
+
+        // Reporting group for cross-hierarchy mapping
+        REPORTING_GROUP         : String(10);
+
+        // Materiality threshold for display
+        MATERIALITY_THRESHOLD   : Decimal(23,2);
+
+        // Path for flattened hierarchy queries
+        HIERARCHY_PATH          : String(500);
+
+        // Left/Right values for nested set model
+        LEFT_VALUE              : Integer;
+        RIGHT_VALUE             : Integer;
+    };
+
+    /**
+     * Account to Hierarchy Mapping
+     * Links GL accounts to hierarchy nodes (many-to-many)
+     */
+    entity AccountHierarchyMapping {
+        key HIERARCHY_ID        : String(20) not null;
+        key GL_ACCOUNT          : String(10) not null;
+
+        NODE_ID                 : String(20) not null;
+
+        // Weight for proportional assignment (default 100%)
+        WEIGHT_PERCENT          : Decimal(5,2) default 100;
+
+        // Override sign for this specific mapping
+        SIGN_OVERRIDE           : String(1);
+
+        VALID_FROM              : LocalDate default '1900-01-01';
+        VALID_TO                : LocalDate default '9999-12-31';
+    };
+
+    /**
+     * Financial Statement Structure
+     * Pre-defined structure for standard financial statements
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity FinancialStatementItem {
+        @Semantics.businessKey: true
+        key FS_LINE_ITEM        : String(20) not null;
+
+        @Semantics.text: true
+        LINE_ITEM_NAME          : String(60);
+
+        LINE_ITEM_DESCRIPTION   : String(200);
+
+        // Statement type
+        STATEMENT_TYPE          : HierarchyType;
+
+        // Standard item mapping (IFRS, GAAP, etc.)
+        IFRS_MAPPING            : String(20);
+        GAAP_MAPPING            : String(20);
+        LOCAL_GAAP_MAPPING      : String(20);
+
+        // Classification
+        @Analytics.dimension: true
+        CLASSIFICATION          : String(20);  // e.g., 'CURRENT_ASSETS', 'FIXED_ASSETS'
+
+        // Typical balance indicator
+        TYPICAL_BALANCE         : String(1);  // 'D' = Debit, 'C' = Credit
+
+        // Aggregation behavior
+        AGGREGATION_TYPE        : String(1);  // 'S' = Sum, 'A' = Average, 'L' = Last
+
+        // Sequence for display
+        DISPLAY_SEQUENCE        : Integer;
+
+        // Parent item for rollup
+        PARENT_FS_LINE_ITEM     : String(20);
+
+        LEVEL                   : Integer;
+    };
+
+    /**
+     * Hierarchy Text (Multi-language)
+     */
+    entity HierarchyNodeText {
+        key HIERARCHY_ID        : String(20) not null;
+        key NODE_ID             : String(20) not null;
+        @Semantics.language: true
+        key LANGUAGE            : String(2) not null;
+
+        @Semantics.text: true
+        NODE_NAME               : String(60);
+
+        NODE_DESCRIPTION        : String(200);
+    };
+
+};

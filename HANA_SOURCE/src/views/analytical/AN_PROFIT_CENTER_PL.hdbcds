@@ -1,0 +1,667 @@
+namespace financial.views.analytical;
+
+using financial.views.basic::V_GL_BALANCE.GLBalance;
+using financial.views.basic::V_GL_BALANCE.GLBalanceWithRunningTotal;
+using financial.views.basic::V_INTERCOMPANY_ELIMINATION.ICBalanceSummary;
+using financial.entities::E_PROFIT_CENTER.ProfitCenter;
+using financial.entities::E_PROFIT_CENTER.Segment;
+using financial.entities::E_GL_ACCOUNT.GLAccount;
+using financial.entities::E_ACCOUNT_HIERARCHY.HierarchyNode;
+using financial.entities::E_ACCOUNT_HIERARCHY.AccountHierarchyMapping;
+
+/**
+ * AN_PROFIT_CENTER_PL - Profit Center P&L View
+ *
+ * Provides profit center profitability analysis with:
+ * - P&L by profit center
+ * - Segment reporting (IFRS 8)
+ * - Margin calculations
+ * - Contribution accounting
+ * - Intercompany elimination support
+ *
+ * Layer 3 - Analytical CDS View
+ */
+@Analytics.dataCategory: #CUBE
+@Analytics.query: true
+context AN_PROFIT_CENTER_PL {
+
+    /**
+     * Profit Center Revenue and Expense Base
+     * Filters for P&L accounts only and enriches with profit center data
+     */
+    @Analytics.dataCategory: #CUBE
+    define view ProfitCenterPLBase
+        with parameters
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4)
+    as select from GLBalance(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as GB
+    inner join ProfitCenter as PC
+        on GB.PROFIT_CENTER = PC.PROFIT_CENTER_ID
+    left outer join Segment as SEG
+        on PC.SEGMENT = SEG.SEGMENT
+    {
+        @Analytics.dimension: true
+        GB.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        GB.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        GB.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        GB.YEAR_MONTH,
+
+        @Analytics.dimension: true
+        GB.QUARTER,
+
+        @Analytics.dimension: true
+        GB.PROFIT_CENTER,
+
+        PC.PROFIT_CENTER_NAME,
+
+        @Analytics.dimension: true
+        PC.SEGMENT,
+
+        SEG.SEGMENT_NAME,
+
+        @Analytics.dimension: true
+        SEG.SEGMENT_TYPE,
+
+        @Analytics.dimension: true
+        PC.CONTROLLING_AREA,
+
+        @Analytics.dimension: true
+        PC.HIERARCHY_NODE as PC_HIERARCHY_NODE,
+
+        @Analytics.dimension: true
+        PC.PARENT_PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        GB.COST_CENTER,
+
+        @Analytics.dimension: true
+        GB.GL_ACCOUNT,
+
+        GB.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        GB.ACCOUNT_TYPE,
+
+        @Analytics.dimension: true
+        GB.ACCOUNT_GROUP,
+
+        @Analytics.dimension: true
+        GB.FS_ITEM,
+
+        @Analytics.dimension: true
+        GB.TRADING_PARTNER,
+
+        @Analytics.dimension: true
+        GB.LEDGER,
+
+        @Analytics.dimension: true
+        GB.VERSION,
+
+        @Semantics.currencyCode: true
+        GB.LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        GB.TARGET_CURRENCY,
+
+        -- Revenue (Credit side for revenue accounts)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when GB.ACCOUNT_TYPE = 'R' then GB.CREDIT_AMOUNT_LC - GB.DEBIT_AMOUNT_LC
+            else 0
+        end as REVENUE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when GB.ACCOUNT_TYPE = 'R' then GB.CREDIT_AMOUNT_TC - GB.DEBIT_AMOUNT_TC
+            else 0
+        end as REVENUE_TC,
+
+        -- Cost of Goods Sold (specific account group)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when GB.ACCOUNT_TYPE = 'X' and GB.ACCOUNT_GROUP like '5%' then GB.DEBIT_AMOUNT_LC - GB.CREDIT_AMOUNT_LC
+            else 0
+        end as COGS_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when GB.ACCOUNT_TYPE = 'X' and GB.ACCOUNT_GROUP like '5%' then GB.DEBIT_AMOUNT_TC - GB.CREDIT_AMOUNT_TC
+            else 0
+        end as COGS_TC,
+
+        -- Operating Expenses (other expense accounts)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when GB.ACCOUNT_TYPE = 'X' and GB.ACCOUNT_GROUP not like '5%' then GB.DEBIT_AMOUNT_LC - GB.CREDIT_AMOUNT_LC
+            else 0
+        end as OPERATING_EXPENSE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when GB.ACCOUNT_TYPE = 'X' and GB.ACCOUNT_GROUP not like '5%' then GB.DEBIT_AMOUNT_TC - GB.CREDIT_AMOUNT_TC
+            else 0
+        end as OPERATING_EXPENSE_TC,
+
+        -- Total Balance (for validation)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        GB.BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        GB.BALANCE_TC,
+
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        GB.TRANSACTION_COUNT
+    }
+    where GB.ACCOUNT_TYPE in ('R', 'X');  -- Revenue and Expense only
+
+    /**
+     * Profit Center P&L Summary
+     * Aggregated P&L by profit center with calculated margins
+     */
+    @Analytics.dataCategory: #CUBE
+    @Analytics.query: true
+    define view ProfitCenterPLSummary
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from ProfitCenterPLBase(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as PLB
+    {
+        PLB.COMPANY_CODE,
+        :IP_FISCAL_YEAR as FISCAL_YEAR,
+        :IP_FISCAL_PERIOD as FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        PLB.PROFIT_CENTER,
+
+        PLB.PROFIT_CENTER_NAME,
+
+        @Analytics.dimension: true
+        PLB.SEGMENT,
+
+        PLB.SEGMENT_NAME,
+        PLB.SEGMENT_TYPE,
+        PLB.CONTROLLING_AREA,
+        PLB.PARENT_PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        PLB.LEDGER,
+
+        @Analytics.dimension: true
+        PLB.VERSION,
+
+        @Semantics.currencyCode: true
+        PLB.LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        PLB.TARGET_CURRENCY,
+
+        -- Revenue
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.REVENUE_LC) as REVENUE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PLB.REVENUE_TC) as REVENUE_TC,
+
+        -- COGS
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.COGS_LC) as COGS_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PLB.COGS_TC) as COGS_TC,
+
+        -- Gross Profit = Revenue - COGS
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.REVENUE_LC) - sum(PLB.COGS_LC) as GROSS_PROFIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PLB.REVENUE_TC) - sum(PLB.COGS_TC) as GROSS_PROFIT_TC,
+
+        -- Operating Expenses
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.OPERATING_EXPENSE_LC) as OPERATING_EXPENSE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PLB.OPERATING_EXPENSE_TC) as OPERATING_EXPENSE_TC,
+
+        -- Operating Profit = Gross Profit - Operating Expenses
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.REVENUE_LC) - sum(PLB.COGS_LC) - sum(PLB.OPERATING_EXPENSE_LC) as OPERATING_PROFIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PLB.REVENUE_TC) - sum(PLB.COGS_TC) - sum(PLB.OPERATING_EXPENSE_TC) as OPERATING_PROFIT_TC,
+
+        -- Transaction Count
+        @Analytics.measure: true
+        sum(PLB.TRANSACTION_COUNT) as TRANSACTION_COUNT
+    }
+    where PLB.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and PLB.FISCAL_PERIOD <= :IP_FISCAL_PERIOD
+      and PLB.LEDGER = :IP_LEDGER
+    group by
+        PLB.COMPANY_CODE,
+        PLB.PROFIT_CENTER,
+        PLB.PROFIT_CENTER_NAME,
+        PLB.SEGMENT,
+        PLB.SEGMENT_NAME,
+        PLB.SEGMENT_TYPE,
+        PLB.CONTROLLING_AREA,
+        PLB.PARENT_PROFIT_CENTER,
+        PLB.LEDGER,
+        PLB.VERSION,
+        PLB.LOCAL_CURRENCY,
+        PLB.TARGET_CURRENCY;
+
+    /**
+     * Profit Center P&L with Margins
+     * Adds calculated margin percentages
+     */
+    @Analytics.dataCategory: #CUBE
+    define view ProfitCenterMargins
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from ProfitCenterPLSummary(
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE,
+        IP_LEDGER => :IP_LEDGER
+    ) as PLS
+    {
+        PLS.COMPANY_CODE,
+        PLS.FISCAL_YEAR,
+        PLS.FISCAL_PERIOD,
+        PLS.PROFIT_CENTER,
+        PLS.PROFIT_CENTER_NAME,
+        PLS.SEGMENT,
+        PLS.SEGMENT_NAME,
+        PLS.SEGMENT_TYPE,
+        PLS.CONTROLLING_AREA,
+        PLS.PARENT_PROFIT_CENTER,
+        PLS.LEDGER,
+        PLS.VERSION,
+        PLS.LOCAL_CURRENCY,
+        PLS.TARGET_CURRENCY,
+
+        PLS.REVENUE_LC,
+        PLS.REVENUE_TC,
+        PLS.COGS_LC,
+        PLS.COGS_TC,
+        PLS.GROSS_PROFIT_LC,
+        PLS.GROSS_PROFIT_TC,
+        PLS.OPERATING_EXPENSE_LC,
+        PLS.OPERATING_EXPENSE_TC,
+        PLS.OPERATING_PROFIT_LC,
+        PLS.OPERATING_PROFIT_TC,
+
+        -- Gross Margin % = Gross Profit / Revenue * 100
+        @Analytics.measure: true
+        case
+            when PLS.REVENUE_LC = 0 then 0
+            else (PLS.GROSS_PROFIT_LC / PLS.REVENUE_LC) * 100
+        end as GROSS_MARGIN_PCT,
+
+        -- Operating Margin % = Operating Profit / Revenue * 100
+        @Analytics.measure: true
+        case
+            when PLS.REVENUE_LC = 0 then 0
+            else (PLS.OPERATING_PROFIT_LC / PLS.REVENUE_LC) * 100
+        end as OPERATING_MARGIN_PCT,
+
+        -- COGS Ratio % = COGS / Revenue * 100
+        @Analytics.measure: true
+        case
+            when PLS.REVENUE_LC = 0 then 0
+            else (PLS.COGS_LC / PLS.REVENUE_LC) * 100
+        end as COGS_RATIO_PCT,
+
+        -- OpEx Ratio % = Operating Expenses / Revenue * 100
+        @Analytics.measure: true
+        case
+            when PLS.REVENUE_LC = 0 then 0
+            else (PLS.OPERATING_EXPENSE_LC / PLS.REVENUE_LC) * 100
+        end as OPEX_RATIO_PCT,
+
+        PLS.TRANSACTION_COUNT
+    };
+
+    /**
+     * Segment P&L Report
+     * P&L aggregated at segment level for IFRS 8 reporting
+     */
+    @Analytics.dataCategory: #CUBE
+    @Analytics.query: true
+    define view SegmentPL
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from ProfitCenterMargins(
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE,
+        IP_LEDGER => :IP_LEDGER
+    ) as PCM
+    {
+        PCM.COMPANY_CODE,
+        PCM.FISCAL_YEAR,
+        PCM.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        PCM.SEGMENT,
+
+        PCM.SEGMENT_NAME,
+        PCM.SEGMENT_TYPE,
+        PCM.CONTROLLING_AREA,
+        PCM.LEDGER,
+        PCM.VERSION,
+        PCM.LOCAL_CURRENCY,
+        PCM.TARGET_CURRENCY,
+
+        -- Segment Revenue
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PCM.REVENUE_LC) as SEGMENT_REVENUE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PCM.REVENUE_TC) as SEGMENT_REVENUE_TC,
+
+        -- Segment COGS
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PCM.COGS_LC) as SEGMENT_COGS_LC,
+
+        -- Segment Gross Profit
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PCM.GROSS_PROFIT_LC) as SEGMENT_GROSS_PROFIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PCM.GROSS_PROFIT_TC) as SEGMENT_GROSS_PROFIT_TC,
+
+        -- Segment Operating Expenses
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PCM.OPERATING_EXPENSE_LC) as SEGMENT_OPERATING_EXPENSE_LC,
+
+        -- Segment Operating Profit
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PCM.OPERATING_PROFIT_LC) as SEGMENT_OPERATING_PROFIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(PCM.OPERATING_PROFIT_TC) as SEGMENT_OPERATING_PROFIT_TC,
+
+        -- Segment Gross Margin %
+        @Analytics.measure: true
+        case
+            when sum(PCM.REVENUE_LC) = 0 then 0
+            else (sum(PCM.GROSS_PROFIT_LC) / sum(PCM.REVENUE_LC)) * 100
+        end as SEGMENT_GROSS_MARGIN_PCT,
+
+        -- Segment Operating Margin %
+        @Analytics.measure: true
+        case
+            when sum(PCM.REVENUE_LC) = 0 then 0
+            else (sum(PCM.OPERATING_PROFIT_LC) / sum(PCM.REVENUE_LC)) * 100
+        end as SEGMENT_OPERATING_MARGIN_PCT,
+
+        -- Number of profit centers in segment
+        @Analytics.measure: true
+        count(distinct PCM.PROFIT_CENTER) as PROFIT_CENTER_COUNT,
+
+        @Analytics.measure: true
+        sum(PCM.TRANSACTION_COUNT) as TRANSACTION_COUNT
+    }
+    group by
+        PCM.COMPANY_CODE,
+        PCM.FISCAL_YEAR,
+        PCM.FISCAL_PERIOD,
+        PCM.SEGMENT,
+        PCM.SEGMENT_NAME,
+        PCM.SEGMENT_TYPE,
+        PCM.CONTROLLING_AREA,
+        PCM.LEDGER,
+        PCM.VERSION,
+        PCM.LOCAL_CURRENCY,
+        PCM.TARGET_CURRENCY;
+
+    /**
+     * Contribution Margin Analysis
+     * Multi-level contribution margin by profit center
+     */
+    @Analytics.dataCategory: #CUBE
+    define view ContributionMargin
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from ProfitCenterPLBase(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as PLB
+    left outer join HierarchyNode as HN
+        on PLB.FS_ITEM = HN.FS_LINE_ITEM
+    {
+        PLB.COMPANY_CODE,
+        :IP_FISCAL_YEAR as FISCAL_YEAR,
+        :IP_FISCAL_PERIOD as FISCAL_PERIOD,
+        PLB.PROFIT_CENTER,
+        PLB.PROFIT_CENTER_NAME,
+        PLB.SEGMENT,
+        PLB.CONTROLLING_AREA,
+        PLB.LEDGER,
+        PLB.VERSION,
+        PLB.LOCAL_CURRENCY,
+        PLB.TARGET_CURRENCY,
+
+        -- Contribution Margin Level 1 (Revenue - Variable Costs)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.ACCOUNT_TYPE = 'R' then PLB.REVENUE_LC
+            when PLB.ACCOUNT_GROUP like '51%' then -1 * PLB.COGS_LC  -- Direct materials
+            when PLB.ACCOUNT_GROUP like '52%' then -1 * PLB.COGS_LC  -- Direct labor
+            else 0
+        end) as CONTRIBUTION_MARGIN_1_LC,
+
+        -- Contribution Margin Level 2 (CM1 - Direct Fixed Costs)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.ACCOUNT_TYPE = 'R' then PLB.REVENUE_LC
+            when PLB.ACCOUNT_GROUP like '5%' then -1 * (PLB.COGS_LC + PLB.OPERATING_EXPENSE_LC)
+            when PLB.ACCOUNT_GROUP like '61%' then -1 * PLB.OPERATING_EXPENSE_LC  -- Direct overhead
+            else 0
+        end) as CONTRIBUTION_MARGIN_2_LC,
+
+        -- Contribution Margin Level 3 (CM2 - Allocated Costs)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.ACCOUNT_TYPE = 'R' then PLB.REVENUE_LC
+            when PLB.ACCOUNT_TYPE = 'X' then -1 * (PLB.COGS_LC + PLB.OPERATING_EXPENSE_LC)
+            else 0
+        end) as CONTRIBUTION_MARGIN_3_LC,
+
+        -- Revenue for percentage calculations
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.REVENUE_LC) as REVENUE_LC,
+
+        @Analytics.measure: true
+        sum(PLB.TRANSACTION_COUNT) as TRANSACTION_COUNT
+    }
+    where PLB.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and PLB.FISCAL_PERIOD <= :IP_FISCAL_PERIOD
+      and PLB.LEDGER = :IP_LEDGER
+    group by
+        PLB.COMPANY_CODE,
+        PLB.PROFIT_CENTER,
+        PLB.PROFIT_CENTER_NAME,
+        PLB.SEGMENT,
+        PLB.CONTROLLING_AREA,
+        PLB.LEDGER,
+        PLB.VERSION,
+        PLB.LOCAL_CURRENCY,
+        PLB.TARGET_CURRENCY;
+
+    /**
+     * Profit Center P&L with IC Elimination
+     * Excludes intercompany transactions for consolidated view
+     */
+    @Analytics.dataCategory: #CUBE
+    define view ProfitCenterPLConsolidated
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4),
+            IP_CONSOLIDATION_GROUP : String(6)
+    as select from ProfitCenterPLBase(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as PLB
+    left outer join ICBalanceSummary as ICB
+        on PLB.COMPANY_CODE = ICB.COMPANY_CODE
+        and PLB.FISCAL_YEAR = ICB.FISCAL_YEAR
+        and PLB.FISCAL_PERIOD = ICB.FISCAL_PERIOD
+        and PLB.GL_ACCOUNT = ICB.GL_ACCOUNT
+        and PLB.LEDGER = ICB.LEDGER
+    {
+        PLB.COMPANY_CODE,
+        PLB.FISCAL_YEAR,
+        PLB.FISCAL_PERIOD,
+        PLB.PROFIT_CENTER,
+        PLB.PROFIT_CENTER_NAME,
+        PLB.SEGMENT,
+        PLB.SEGMENT_NAME,
+        PLB.CONTROLLING_AREA,
+        PLB.LEDGER,
+        PLB.VERSION,
+        PLB.LOCAL_CURRENCY,
+        PLB.TARGET_CURRENCY,
+
+        -- External Revenue (excluding IC)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.TRADING_PARTNER is null then PLB.REVENUE_LC
+            else 0
+        end) as EXTERNAL_REVENUE_LC,
+
+        -- IC Revenue (to be eliminated)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.TRADING_PARTNER is not null then PLB.REVENUE_LC
+            else 0
+        end) as IC_REVENUE_LC,
+
+        -- Total Revenue
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.REVENUE_LC) as TOTAL_REVENUE_LC,
+
+        -- External COGS
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.TRADING_PARTNER is null then PLB.COGS_LC
+            else 0
+        end) as EXTERNAL_COGS_LC,
+
+        -- IC COGS
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when PLB.TRADING_PARTNER is not null then PLB.COGS_LC
+            else 0
+        end) as IC_COGS_LC,
+
+        -- Operating Expense
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(PLB.OPERATING_EXPENSE_LC) as OPERATING_EXPENSE_LC,
+
+        -- Consolidated Operating Profit (External only)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when PLB.TRADING_PARTNER is null then PLB.REVENUE_LC - PLB.COGS_LC else 0 end)
+        - sum(PLB.OPERATING_EXPENSE_LC) as CONSOLIDATED_OPERATING_PROFIT_LC,
+
+        @Analytics.measure: true
+        sum(PLB.TRANSACTION_COUNT) as TRANSACTION_COUNT
+    }
+    where PLB.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and PLB.FISCAL_PERIOD <= :IP_FISCAL_PERIOD
+      and PLB.LEDGER = :IP_LEDGER
+    group by
+        PLB.COMPANY_CODE,
+        PLB.FISCAL_YEAR,
+        PLB.FISCAL_PERIOD,
+        PLB.PROFIT_CENTER,
+        PLB.PROFIT_CENTER_NAME,
+        PLB.SEGMENT,
+        PLB.SEGMENT_NAME,
+        PLB.CONTROLLING_AREA,
+        PLB.LEDGER,
+        PLB.VERSION,
+        PLB.LOCAL_CURRENCY,
+        PLB.TARGET_CURRENCY;
+
+};

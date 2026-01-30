@@ -1,0 +1,138 @@
+namespace financial.entities;
+
+/**
+ * Company Code Master Data
+ * Legal entity for financial reporting with currency and fiscal settings
+ */
+@Analytics.dataCategory: #DIMENSION
+context E_COMPANY_CODE {
+
+    /**
+     * Company Code Master Entity
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity CompanyCode {
+        @Semantics.businessKey: true
+        key COMPANY_CODE        : String(4) not null;
+
+        @Semantics.text: true
+        COMPANY_NAME            : String(100);
+
+        // Address information
+        STREET                  : String(60);
+        CITY                    : String(40);
+        POSTAL_CODE             : String(10);
+        REGION                  : String(3);
+
+        @Analytics.dimension: true
+        COUNTRY                 : String(3) not null;
+
+        // Currency settings
+        @Semantics.currencyCode: true
+        LOCAL_CURRENCY          : String(3) not null;
+
+        @Semantics.currencyCode: true
+        GROUP_CURRENCY          : String(3);
+
+        @Semantics.currencyCode: true
+        HARD_CURRENCY           : String(3);  // For inflation accounting
+
+        // Fiscal year configuration
+        @Analytics.dimension: true
+        FISCAL_YEAR_VARIANT     : String(2) not null;
+
+        // Controlling area assignment
+        @Analytics.dimension: true
+        CONTROLLING_AREA        : String(4);
+
+        // Credit control area
+        CREDIT_CONTROL_AREA     : String(4);
+
+        // Chart of accounts
+        @Analytics.dimension: true
+        CHART_OF_ACCOUNTS       : String(4) not null;
+
+        // Field status variant
+        FIELD_STATUS_VARIANT    : String(4);
+
+        // Posting period variant
+        POSTING_PERIOD_VARIANT  : String(4);
+
+        // Tax settings
+        TAX_CALCULATION_PROCEDURE : String(6);
+
+        // Consolidation settings
+        @Analytics.dimension: true
+        CONSOLIDATION_GROUP     : String(6);
+
+        IS_CONSOLIDATION_UNIT   : Boolean default true;
+
+        // Trading partner (for intercompany)
+        TRADING_PARTNER         : String(6);
+
+        // Status
+        IS_ACTIVE               : Boolean default true;
+
+        // Audit fields
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.systemDateTime.lastChangedAt: true
+        CHANGED_AT              : UTCTimestamp;
+    };
+
+    /**
+     * Company Code Text
+     * Multi-language company descriptions
+     */
+    entity CompanyCodeText {
+        key COMPANY_CODE        : String(4) not null;
+        @Semantics.language: true
+        key LANGUAGE            : String(2) not null;
+
+        @Semantics.text: true
+        COMPANY_NAME            : String(100);
+
+        COMPANY_LONG_TEXT       : String(250);
+    };
+
+    /**
+     * Company Code Global Parameters
+     * Additional settings for company code
+     */
+    entity CompanyCodeParameters {
+        key COMPANY_CODE        : String(4) not null;
+        key PARAMETER_NAME      : String(30) not null;
+
+        PARAMETER_VALUE         : String(100);
+        PARAMETER_DESCRIPTION   : String(200);
+
+        VALID_FROM              : LocalDate;
+        VALID_TO                : LocalDate default '9999-12-31';
+    };
+
+    /**
+     * Consolidation Group Definition
+     * For group financial statements
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity ConsolidationGroup {
+        @Semantics.businessKey: true
+        key CONSOLIDATION_GROUP : String(6) not null;
+
+        @Semantics.text: true
+        GROUP_NAME              : String(40);
+
+        @Semantics.currencyCode: true
+        GROUP_CURRENCY          : String(3);
+
+        // Parent consolidation group for hierarchy
+        PARENT_GROUP            : String(6);
+
+        // Consolidation type
+        CONSOLIDATION_TYPE      : String(1);  // 'F' = Full, 'P' = Proportional, 'E' = Equity
+
+        IS_ACTIVE               : Boolean default true;
+    };
+
+};

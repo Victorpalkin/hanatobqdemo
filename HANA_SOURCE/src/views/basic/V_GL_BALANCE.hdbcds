@@ -1,0 +1,383 @@
+namespace financial.views.basic;
+
+using financial.entities::E_JOURNAL_ENTRY_ITEM.JournalEntryItem;
+using financial.entities::E_GL_ACCOUNT.GLAccount;
+using financial.entities::E_FISCAL_PERIOD.FiscalPeriod;
+using financial.entities::E_COMPANY_CODE.CompanyCode;
+using financial.entities::E_CURRENCY_RATES.CurrencyRate;
+
+/**
+ * V_GL_BALANCE - General Ledger Balance View
+ *
+ * Provides GL account balances with:
+ * - Currency conversion using exchange rates
+ * - Period-end balance calculation
+ * - Window functions for running totals
+ * - Debit/Credit handling with CASE expressions
+ *
+ * Layer 2 - Basic CDS View
+ */
+@Analytics.dataCategory: #CUBE
+@Analytics.query: true
+context V_GL_BALANCE {
+
+    /**
+     * GL Balance Calculation View
+     * Aggregates journal entry items to GL account level with currency conversion
+     */
+    @Analytics.dataCategory: #CUBE
+    define view GLBalance
+        with parameters
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4)
+    as select from JournalEntryItem as JEI
+    inner join GLAccount as GLA
+        on JEI.GL_ACCOUNT = GLA.ACCOUNT_NUMBER
+    inner join CompanyCode as CC
+        on JEI.COMPANY_CODE = CC.COMPANY_CODE
+    inner join FiscalPeriod as FP
+        on CC.FISCAL_YEAR_VARIANT = FP.FISCAL_YEAR_VARIANT
+        and JEI.FISCAL_YEAR = FP.FISCAL_YEAR
+        and JEI.FISCAL_PERIOD = FP.FISCAL_PERIOD
+    left outer join CurrencyRate as CR
+        on JEI.LOCAL_CURRENCY = CR.FROM_CURRENCY
+        and :IP_TARGET_CURRENCY = CR.TO_CURRENCY
+        and :IP_EXCHANGE_RATE_TYPE = CR.RATE_TYPE
+        and FP.PERIOD_END_DATE >= CR.VALID_FROM
+        and FP.PERIOD_END_DATE <= CR.VALID_TO
+    {
+        // Dimensions
+        @Analytics.dimension: true
+        JEI.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        JEI.GL_ACCOUNT,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_TYPE,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_GROUP,
+
+        @Analytics.dimension: true
+        GLA.FS_ITEM,
+
+        @Analytics.dimension: true
+        GLA.BS_PL_INDICATOR,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        FP.YEAR_MONTH,
+
+        @Analytics.dimension: true
+        FP.QUARTER,
+
+        @Analytics.dimension: true
+        JEI.COST_CENTER,
+
+        @Analytics.dimension: true
+        JEI.PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        JEI.SEGMENT,
+
+        @Analytics.dimension: true
+        JEI.FUNCTIONAL_AREA,
+
+        @Analytics.dimension: true
+        JEI.BUSINESS_AREA,
+
+        @Analytics.dimension: true
+        JEI.TRADING_PARTNER,
+
+        @Analytics.dimension: true
+        JEI.LEDGER,
+
+        @Analytics.dimension: true
+        JEI.VERSION,
+
+        // Currency fields
+        @Semantics.currencyCode: true
+        JEI.LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        JEI.GROUP_CURRENCY,
+
+        @Semantics.currencyCode: true
+        :IP_TARGET_CURRENCY as TARGET_CURRENCY,
+
+        // Debit Amount in Local Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_LC else 0 end as DEBIT_AMOUNT_LC,
+
+        // Credit Amount in Local Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case when JEI.DEBIT_CREDIT_IND = 'C' then JEI.AMOUNT_LC else 0 end as CREDIT_AMOUNT_LC,
+
+        // Net Balance in Local Currency (Debit - Credit)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_LC
+            when JEI.DEBIT_CREDIT_IND = 'C' then -1 * JEI.AMOUNT_LC
+            else 0
+        end as BALANCE_LC,
+
+        // Group Currency amounts
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        case when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_GC else 0 end as DEBIT_AMOUNT_GC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        case when JEI.DEBIT_CREDIT_IND = 'C' then JEI.AMOUNT_GC else 0 end as CREDIT_AMOUNT_GC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_GC
+            when JEI.DEBIT_CREDIT_IND = 'C' then -1 * JEI.AMOUNT_GC
+            else 0
+        end as BALANCE_GC,
+
+        // Converted amounts to target currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D'
+            then JEI.AMOUNT_LC * coalesce(CR.EXCHANGE_RATE, 1) * coalesce(CR.RATIO_TO, 1) / coalesce(CR.RATIO_FROM, 1)
+            else 0
+        end as DEBIT_AMOUNT_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'C'
+            then JEI.AMOUNT_LC * coalesce(CR.EXCHANGE_RATE, 1) * coalesce(CR.RATIO_TO, 1) / coalesce(CR.RATIO_FROM, 1)
+            else 0
+        end as CREDIT_AMOUNT_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D'
+            then JEI.AMOUNT_LC * coalesce(CR.EXCHANGE_RATE, 1) * coalesce(CR.RATIO_TO, 1) / coalesce(CR.RATIO_FROM, 1)
+            when JEI.DEBIT_CREDIT_IND = 'C'
+            then -1 * JEI.AMOUNT_LC * coalesce(CR.EXCHANGE_RATE, 1) * coalesce(CR.RATIO_TO, 1) / coalesce(CR.RATIO_FROM, 1)
+            else 0
+        end as BALANCE_TC,
+
+        // Exchange rate applied
+        @Analytics.measure: true
+        coalesce(CR.EXCHANGE_RATE, 1) as EXCHANGE_RATE,
+
+        // Transaction count
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        1 as TRANSACTION_COUNT,
+
+        // Statistical flag
+        JEI.IS_STATISTICAL
+    }
+    where JEI.IS_STATISTICAL = false;
+
+    /**
+     * GL Balance with Running Totals
+     * Uses window functions to calculate cumulative balances
+     */
+    @Analytics.dataCategory: #CUBE
+    define view GLBalanceWithRunningTotal
+        with parameters
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4)
+    as select from GLBalance(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as GB
+    {
+        // All dimensions
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.FISCAL_PERIOD,
+        GB.YEAR_MONTH,
+        GB.QUARTER,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.FUNCTIONAL_AREA,
+        GB.BUSINESS_AREA,
+        GB.TRADING_PARTNER,
+        GB.LEDGER,
+        GB.VERSION,
+        GB.LOCAL_CURRENCY,
+        GB.GROUP_CURRENCY,
+        GB.TARGET_CURRENCY,
+
+        // Period amounts
+        GB.DEBIT_AMOUNT_LC,
+        GB.CREDIT_AMOUNT_LC,
+        GB.BALANCE_LC,
+        GB.DEBIT_AMOUNT_GC,
+        GB.CREDIT_AMOUNT_GC,
+        GB.BALANCE_GC,
+        GB.DEBIT_AMOUNT_TC,
+        GB.CREDIT_AMOUNT_TC,
+        GB.BALANCE_TC,
+
+        // Running total using window function - cumulative balance YTD
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.BALANCE_LC) over (
+            partition by GB.COMPANY_CODE, GB.GL_ACCOUNT, GB.FISCAL_YEAR, GB.LEDGER
+            order by GB.FISCAL_PERIOD
+            rows between unbounded preceding and current row
+        ) as CUMULATIVE_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.BALANCE_TC) over (
+            partition by GB.COMPANY_CODE, GB.GL_ACCOUNT, GB.FISCAL_YEAR, GB.LEDGER
+            order by GB.FISCAL_PERIOD
+            rows between unbounded preceding and current row
+        ) as CUMULATIVE_BALANCE_TC,
+
+        // Running total of debits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.DEBIT_AMOUNT_LC) over (
+            partition by GB.COMPANY_CODE, GB.GL_ACCOUNT, GB.FISCAL_YEAR, GB.LEDGER
+            order by GB.FISCAL_PERIOD
+            rows between unbounded preceding and current row
+        ) as CUMULATIVE_DEBIT_LC,
+
+        // Running total of credits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.CREDIT_AMOUNT_LC) over (
+            partition by GB.COMPANY_CODE, GB.GL_ACCOUNT, GB.FISCAL_YEAR, GB.LEDGER
+            order by GB.FISCAL_PERIOD
+            rows between unbounded preceding and current row
+        ) as CUMULATIVE_CREDIT_LC,
+
+        // Period sequence for ordering
+        row_number() over (
+            partition by GB.COMPANY_CODE, GB.GL_ACCOUNT, GB.FISCAL_YEAR, GB.LEDGER
+            order by GB.FISCAL_PERIOD
+        ) as PERIOD_SEQUENCE,
+
+        GB.EXCHANGE_RATE,
+        GB.TRANSACTION_COUNT,
+        GB.IS_STATISTICAL
+    };
+
+    /**
+     * Period End Balance
+     * Aggregated balance at period end for reporting
+     */
+    @Analytics.dataCategory: #CUBE
+    define view PeriodEndBalance
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4)
+    as select from GLBalanceWithRunningTotal(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as GB
+    {
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.FISCAL_PERIOD,
+        GB.YEAR_MONTH,
+        GB.QUARTER,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY,
+
+        // Period movement
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.DEBIT_AMOUNT_LC) as PERIOD_DEBIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.CREDIT_AMOUNT_LC) as PERIOD_CREDIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.BALANCE_LC) as PERIOD_BALANCE_LC,
+
+        // YTD balance
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        max(GB.CUMULATIVE_BALANCE_LC) as YTD_BALANCE_LC,
+
+        // Target currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.BALANCE_TC) as PERIOD_BALANCE_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        max(GB.CUMULATIVE_BALANCE_TC) as YTD_BALANCE_TC,
+
+        @Analytics.measure: true
+        sum(GB.TRANSACTION_COUNT) as TRANSACTION_COUNT
+    }
+    where GB.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and GB.FISCAL_PERIOD <= :IP_FISCAL_PERIOD
+    group by
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.FISCAL_PERIOD,
+        GB.YEAR_MONTH,
+        GB.QUARTER,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY;
+
+};

@@ -1,0 +1,220 @@
+namespace financial.entities;
+
+/**
+ * Journal Entry Line Items
+ * Individual posting lines with amounts and account assignments
+ */
+@Analytics.dataCategory: #FACT
+context E_JOURNAL_ENTRY_ITEM {
+
+    /**
+     * Debit/Credit Indicator
+     */
+    type DebitCreditIndicator : String(1) enum {
+        DEBIT = 'D';
+        CREDIT = 'C';
+    };
+
+    /**
+     * Journal Entry Line Item Entity
+     */
+    @Analytics.dataCategory: #FACT
+    entity JournalEntryItem {
+        // Primary key
+        @Semantics.businessKey: true
+        key DOC_NUMBER          : String(10) not null;
+
+        @Analytics.dimension: true
+        key COMPANY_CODE        : String(4) not null;
+
+        @Analytics.dimension: true
+        key FISCAL_YEAR         : String(4) not null;
+
+        key LINE_ITEM           : Integer not null;
+
+        // Account assignment
+        @Analytics.dimension: true
+        GL_ACCOUNT              : String(10) not null;
+
+        @Analytics.dimension: true
+        COST_CENTER             : String(10);
+
+        @Analytics.dimension: true
+        PROFIT_CENTER           : String(10);
+
+        @Analytics.dimension: true
+        FUNCTIONAL_AREA         : String(16);
+
+        @Analytics.dimension: true
+        BUSINESS_AREA           : String(4);
+
+        @Analytics.dimension: true
+        SEGMENT                 : String(10);
+
+        // Controlling objects
+        @Analytics.dimension: true
+        INTERNAL_ORDER          : String(12);
+
+        @Analytics.dimension: true
+        WBS_ELEMENT             : String(24);
+
+        @Analytics.dimension: true
+        NETWORK                 : String(12);
+
+        @Analytics.dimension: true
+        ACTIVITY_TYPE           : String(6);
+
+        // Partner objects for cost allocation
+        @Analytics.dimension: true
+        PARTNER_COST_CENTER     : String(10);
+
+        @Analytics.dimension: true
+        PARTNER_PROFIT_CENTER   : String(10);
+
+        @Analytics.dimension: true
+        PARTNER_SEGMENT         : String(10);
+
+        @Analytics.dimension: true
+        PARTNER_FUNCTIONAL_AREA : String(16);
+
+        // Intercompany
+        @Analytics.dimension: true
+        TRADING_PARTNER         : String(6);
+
+        @Analytics.dimension: true
+        PARTNER_COMPANY         : String(4);
+
+        // Amounts in Transaction Currency
+        @Semantics.currencyCode: true
+        TRANSACTION_CURRENCY    : String(3) not null;
+
+        @Semantics.amount.currencyCode: 'TRANSACTION_CURRENCY'
+        @Analytics.measure: true
+        AMOUNT_TC               : Decimal(23,2);
+
+        // Amounts in Local Currency
+        @Semantics.currencyCode: true
+        LOCAL_CURRENCY          : String(3);
+
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @Analytics.measure: true
+        AMOUNT_LC               : Decimal(23,2);
+
+        // Amounts in Group Currency
+        @Semantics.currencyCode: true
+        GROUP_CURRENCY          : String(3);
+
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @Analytics.measure: true
+        AMOUNT_GC               : Decimal(23,2);
+
+        // Additional currency (parallel currency or hard currency)
+        @Semantics.currencyCode: true
+        ADDITIONAL_CURRENCY_1   : String(3);
+
+        @Semantics.amount.currencyCode: 'ADDITIONAL_CURRENCY_1'
+        AMOUNT_AC1              : Decimal(23,2);
+
+        // Debit/Credit Indicator
+        @Analytics.dimension: true
+        DEBIT_CREDIT_IND        : DebitCreditIndicator not null;
+
+        // Separate Debit/Credit amounts for reporting
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @Analytics.measure: true
+        DEBIT_AMOUNT_LC         : Decimal(23,2);
+
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @Analytics.measure: true
+        CREDIT_AMOUNT_LC        : Decimal(23,2);
+
+        // Quantity for statistical accounts
+        @Semantics.quantity.unitOfMeasure: 'UNIT_OF_MEASURE'
+        QUANTITY                : Decimal(17,3);
+
+        @Semantics.unitOfMeasure: true
+        UNIT_OF_MEASURE         : String(3);
+
+        // Statistical indicator
+        IS_STATISTICAL          : Boolean default false;
+
+        // Fiscal period (denormalized for performance)
+        @Analytics.dimension: true
+        FISCAL_PERIOD           : String(3);
+
+        // Posting date (denormalized for performance)
+        @Semantics.businessDate.at: true
+        POSTING_DATE            : LocalDate;
+
+        // Line item text
+        LINE_ITEM_TEXT          : String(50);
+
+        // Assignment field
+        ASSIGNMENT              : String(18);
+
+        // Reference fields
+        REFERENCE_1             : String(12);
+        REFERENCE_2             : String(12);
+        REFERENCE_3             : String(20);
+
+        // Clearing information
+        CLEARING_DOC_NUMBER     : String(10);
+        CLEARING_DATE           : LocalDate;
+        IS_CLEARED              : Boolean default false;
+
+        // Tax information
+        TAX_CODE                : String(2);
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        TAX_AMOUNT_LC           : Decimal(23,2);
+
+        // Value date for interest calculation
+        VALUE_DATE              : LocalDate;
+
+        // Document type (denormalized)
+        DOC_TYPE                : String(2);
+
+        // Ledger
+        @Analytics.dimension: true
+        LEDGER                  : String(4) default '0L';
+
+        // Record type for ACDOCA-style universal journal
+        RECORD_TYPE             : String(2);
+
+        // Version for plan data
+        @Analytics.dimension: true
+        VERSION                 : String(3) default '000';
+
+        // Update indicator
+        UPDATE_TYPE             : String(1);
+
+        // Audit trail
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+    };
+
+    /**
+     * Statistical Key Figures
+     * For allocation bases and statistical postings
+     */
+    entity StatisticalKeyFigure {
+        key DOC_NUMBER          : String(10) not null;
+        key COMPANY_CODE        : String(4) not null;
+        key FISCAL_YEAR         : String(4) not null;
+        key LINE_ITEM           : Integer not null;
+
+        STAT_KEY_FIGURE         : String(6) not null;
+
+        @Semantics.quantity.unitOfMeasure: 'UNIT_OF_MEASURE'
+        QUANTITY                : Decimal(17,3);
+
+        @Semantics.unitOfMeasure: true
+        UNIT_OF_MEASURE         : String(3);
+
+        COST_CENTER             : String(10);
+        PROFIT_CENTER           : String(10);
+
+        FISCAL_PERIOD           : String(3);
+        POSTING_DATE            : LocalDate;
+    };
+
+};

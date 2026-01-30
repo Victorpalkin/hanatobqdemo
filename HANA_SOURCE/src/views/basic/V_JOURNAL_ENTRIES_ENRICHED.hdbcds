@@ -1,0 +1,438 @@
+namespace financial.views.basic;
+
+using financial.entities::E_JOURNAL_ENTRY.JournalEntry;
+using financial.entities::E_JOURNAL_ENTRY_ITEM.JournalEntryItem;
+using financial.entities::E_GL_ACCOUNT.GLAccount;
+using financial.entities::E_COST_CENTER.CostCenter;
+using financial.entities::E_PROFIT_CENTER.ProfitCenter;
+using financial.entities::E_COMPANY_CODE.CompanyCode;
+using financial.entities::E_FISCAL_PERIOD.FiscalPeriod;
+
+/**
+ * V_JOURNAL_ENTRIES_ENRICHED - Enriched Journal Entry View
+ *
+ * Provides fully enriched journal entries with:
+ * - Full document enrichment from master data
+ * - Calculated fields using CE_CALC patterns
+ * - Fiscal period derivation
+ * - Text fields from master data
+ *
+ * Layer 2 - Basic CDS View
+ */
+@Analytics.dataCategory: #FACT
+context V_JOURNAL_ENTRIES_ENRICHED {
+
+    /**
+     * Journal Entry Header with Company Details
+     */
+    @Analytics.dataCategory: #DIMENSION
+    define view JournalEntryHeader
+    as select from JournalEntry as JE
+    inner join CompanyCode as CC
+        on JE.COMPANY_CODE = CC.COMPANY_CODE
+    {
+        // Document identification
+        JE.DOC_NUMBER,
+        JE.COMPANY_CODE,
+        JE.FISCAL_YEAR,
+        JE.FISCAL_PERIOD,
+
+        // Company details
+        CC.COMPANY_NAME,
+        CC.COUNTRY,
+        CC.LOCAL_CURRENCY as COMPANY_CURRENCY,
+        CC.GROUP_CURRENCY,
+        CC.FISCAL_YEAR_VARIANT,
+        CC.CONTROLLING_AREA,
+        CC.CHART_OF_ACCOUNTS,
+        CC.CONSOLIDATION_GROUP,
+
+        // Document dates
+        JE.POSTING_DATE,
+        JE.DOCUMENT_DATE,
+        JE.ENTRY_DATE,
+        JE.VALUE_DATE,
+
+        // Document type and classification
+        JE.DOC_TYPE,
+        JE.DOC_STATUS,
+        JE.REFERENCE,
+        JE.HEADER_TEXT,
+
+        // Reversal information
+        JE.IS_REVERSAL,
+        JE.REVERSAL_REASON,
+        JE.REVERSED_DOC_NUMBER,
+        JE.REVERSAL_DATE,
+
+        // Ledger information
+        JE.LEDGER,
+        JE.LEDGER_GROUP,
+        JE.TRANSACTION_TYPE,
+
+        // Currencies
+        JE.TRANSACTION_CURRENCY,
+        JE.LOCAL_CURRENCY,
+        JE.EXCHANGE_RATE_LC,
+        JE.EXCHANGE_RATE_GC,
+
+        // Totals
+        JE.TOTAL_DEBIT_TC,
+        JE.TOTAL_CREDIT_TC,
+        JE.TOTAL_DEBIT_LC,
+        JE.TOTAL_CREDIT_LC,
+
+        // Intercompany
+        JE.TRADING_PARTNER,
+
+        // Audit information
+        JE.CREATED_BY,
+        JE.CREATED_AT,
+        JE.CHANGED_BY,
+        JE.CHANGED_AT,
+        JE.APPROVAL_STATUS,
+        JE.APPROVED_BY,
+        JE.APPROVED_AT,
+
+        // Source
+        JE.SOURCE_SYSTEM,
+        JE.BATCH_ID
+    };
+
+    /**
+     * Fully Enriched Journal Entry Items
+     * Joins header, items, and all relevant master data
+     */
+    @Analytics.dataCategory: #FACT
+    define view EnrichedJournalEntryItem
+    as select from JournalEntryItem as JEI
+    inner join JournalEntryHeader as JEH
+        on JEI.DOC_NUMBER = JEH.DOC_NUMBER
+        and JEI.COMPANY_CODE = JEH.COMPANY_CODE
+        and JEI.FISCAL_YEAR = JEH.FISCAL_YEAR
+    inner join GLAccount as GLA
+        on JEI.GL_ACCOUNT = GLA.ACCOUNT_NUMBER
+    left outer join CostCenter as CC
+        on JEI.COST_CENTER = CC.COST_CENTER_ID
+        and JEI.POSTING_DATE >= CC.VALID_FROM
+        and JEI.POSTING_DATE <= CC.VALID_TO
+    left outer join ProfitCenter as PC
+        on JEI.PROFIT_CENTER = PC.PROFIT_CENTER_ID
+        and JEI.POSTING_DATE >= PC.VALID_FROM
+        and JEI.POSTING_DATE <= PC.VALID_TO
+    left outer join FiscalPeriod as FP
+        on JEH.FISCAL_YEAR_VARIANT = FP.FISCAL_YEAR_VARIANT
+        and JEI.FISCAL_YEAR = FP.FISCAL_YEAR
+        and JEI.FISCAL_PERIOD = FP.FISCAL_PERIOD
+    {
+        // ===== Document Identification =====
+        @Analytics.dimension: true
+        JEI.DOC_NUMBER,
+
+        @Analytics.dimension: true
+        JEI.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_PERIOD,
+
+        JEI.LINE_ITEM,
+
+        // ===== Company Information =====
+        JEH.COMPANY_NAME,
+        JEH.COUNTRY,
+        JEH.CONTROLLING_AREA,
+        JEH.CONSOLIDATION_GROUP,
+
+        // ===== GL Account Information =====
+        @Analytics.dimension: true
+        JEI.GL_ACCOUNT,
+
+        GLA.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_TYPE,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_GROUP,
+
+        @Analytics.dimension: true
+        GLA.FS_ITEM,
+
+        @Analytics.dimension: true
+        GLA.BS_PL_INDICATOR,
+
+        GLA.NORMAL_BALANCE,
+
+        // ===== Cost Center Information =====
+        @Analytics.dimension: true
+        JEI.COST_CENTER,
+
+        CC.COST_CENTER_NAME,
+        CC.RESPONSIBLE_PERSON as CC_RESPONSIBLE,
+        CC.HIERARCHY_NODE as CC_HIERARCHY_NODE,
+        CC.PARENT_COST_CENTER,
+        CC.COST_CENTER_CATEGORY,
+
+        // ===== Profit Center Information =====
+        @Analytics.dimension: true
+        JEI.PROFIT_CENTER,
+
+        PC.PROFIT_CENTER_NAME,
+        PC.SEGMENT,
+        PC.HIERARCHY_NODE as PC_HIERARCHY_NODE,
+        PC.PARENT_PROFIT_CENTER,
+        PC.RESPONSIBLE_PERSON as PC_RESPONSIBLE,
+
+        // ===== Additional Dimensions =====
+        @Analytics.dimension: true
+        JEI.FUNCTIONAL_AREA,
+
+        @Analytics.dimension: true
+        JEI.BUSINESS_AREA,
+
+        @Analytics.dimension: true
+        JEI.SEGMENT as ITEM_SEGMENT,
+
+        @Analytics.dimension: true
+        JEI.INTERNAL_ORDER,
+
+        @Analytics.dimension: true
+        JEI.WBS_ELEMENT,
+
+        @Analytics.dimension: true
+        JEI.ACTIVITY_TYPE,
+
+        // ===== Partner Objects =====
+        @Analytics.dimension: true
+        JEI.PARTNER_COST_CENTER,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_SEGMENT,
+
+        @Analytics.dimension: true
+        JEI.TRADING_PARTNER,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_COMPANY,
+
+        // ===== Dates =====
+        @Semantics.businessDate.at: true
+        JEH.POSTING_DATE,
+
+        JEH.DOCUMENT_DATE,
+        JEH.VALUE_DATE,
+
+        // ===== Fiscal Period Details =====
+        @Analytics.dimension: true
+        FP.YEAR_MONTH,
+
+        @Analytics.dimension: true
+        FP.CALENDAR_YEAR,
+
+        @Analytics.dimension: true
+        FP.CALENDAR_QUARTER,
+
+        @Analytics.dimension: true
+        FP.QUARTER,
+
+        @Analytics.dimension: true
+        FP.HALF_YEAR,
+
+        FP.PERIOD_START_DATE,
+        FP.PERIOD_END_DATE,
+        FP.IS_ADJUSTMENT_PERIOD,
+
+        // ===== Document Classification =====
+        @Analytics.dimension: true
+        JEH.DOC_TYPE,
+
+        JEH.DOC_STATUS,
+        JEH.REFERENCE,
+        JEH.HEADER_TEXT,
+        JEI.LINE_ITEM_TEXT,
+        JEI.ASSIGNMENT,
+
+        // ===== Reversal Information =====
+        JEH.IS_REVERSAL,
+        JEH.REVERSED_DOC_NUMBER,
+
+        // ===== Ledger =====
+        @Analytics.dimension: true
+        JEI.LEDGER,
+
+        @Analytics.dimension: true
+        JEI.VERSION,
+
+        JEI.RECORD_TYPE,
+
+        // ===== Debit/Credit Indicator =====
+        @Analytics.dimension: true
+        JEI.DEBIT_CREDIT_IND,
+
+        // ===== Currencies =====
+        @Semantics.currencyCode: true
+        JEI.TRANSACTION_CURRENCY,
+
+        @Semantics.currencyCode: true
+        JEI.LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        JEI.GROUP_CURRENCY,
+
+        // ===== Amounts =====
+        // Transaction Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TRANSACTION_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_TC,
+
+        // Local Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_LC,
+
+        // Group Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_GC,
+
+        // Debit Amount (calculated)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_LC else 0 end as DEBIT_LC,
+
+        // Credit Amount (calculated)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case when JEI.DEBIT_CREDIT_IND = 'C' then JEI.AMOUNT_LC else 0 end as CREDIT_LC,
+
+        // Balance (Debit - Credit)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_LC
+            when JEI.DEBIT_CREDIT_IND = 'C' then -1 * JEI.AMOUNT_LC
+            else 0
+        end as BALANCE_LC,
+
+        // ===== Quantity =====
+        @Semantics.quantity.unitOfMeasure: 'UNIT_OF_MEASURE'
+        JEI.QUANTITY,
+
+        @Semantics.unitOfMeasure: true
+        JEI.UNIT_OF_MEASURE,
+
+        // ===== Flags =====
+        JEI.IS_STATISTICAL,
+        JEI.IS_CLEARED,
+        JEI.CLEARING_DOC_NUMBER,
+        JEI.CLEARING_DATE,
+
+        // ===== Tax =====
+        JEI.TAX_CODE,
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        JEI.TAX_AMOUNT_LC,
+
+        // ===== Audit =====
+        JEH.CREATED_BY,
+        JEH.CREATED_AT,
+        JEI.CREATED_AT as ITEM_CREATED_AT,
+
+        // ===== Source =====
+        JEH.SOURCE_SYSTEM,
+        JEH.BATCH_ID,
+
+        // ===== Calculated Fields (CE_CALC style) =====
+        // Signed amount based on account normal balance
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        case
+            when GLA.NORMAL_BALANCE = JEI.DEBIT_CREDIT_IND then JEI.AMOUNT_LC
+            else -1 * JEI.AMOUNT_LC
+        end as SIGNED_AMOUNT_LC,
+
+        // Document age in days
+        days_between(JEH.POSTING_DATE, current_date) as DOCUMENT_AGE_DAYS,
+
+        // Period offset from current (for trending)
+        (cast(JEI.FISCAL_YEAR as Integer) * 12 + cast(JEI.FISCAL_PERIOD as Integer)) as PERIOD_NUMBER,
+
+        // Line item count for aggregation
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        1 as LINE_COUNT
+    };
+
+    /**
+     * Document Summary View
+     * Aggregated at document header level
+     */
+    @Analytics.dataCategory: #FACT
+    define view DocumentSummary
+    as select from EnrichedJournalEntryItem as EJE
+    {
+        EJE.DOC_NUMBER,
+        EJE.COMPANY_CODE,
+        EJE.FISCAL_YEAR,
+        EJE.FISCAL_PERIOD,
+        EJE.COMPANY_NAME,
+        EJE.POSTING_DATE,
+        EJE.DOCUMENT_DATE,
+        EJE.DOC_TYPE,
+        EJE.DOC_STATUS,
+        EJE.REFERENCE,
+        EJE.IS_REVERSAL,
+        EJE.LEDGER,
+        EJE.LOCAL_CURRENCY,
+        EJE.CREATED_BY,
+        EJE.CREATED_AT,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(EJE.DEBIT_LC) as TOTAL_DEBIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(EJE.CREDIT_LC) as TOTAL_CREDIT_LC,
+
+        @Analytics.measure: true
+        count(distinct EJE.LINE_ITEM) as LINE_ITEM_COUNT,
+
+        @Analytics.measure: true
+        count(distinct EJE.GL_ACCOUNT) as ACCOUNT_COUNT,
+
+        @Analytics.measure: true
+        count(distinct EJE.COST_CENTER) as COST_CENTER_COUNT,
+
+        @Analytics.measure: true
+        count(distinct EJE.PROFIT_CENTER) as PROFIT_CENTER_COUNT
+    }
+    group by
+        EJE.DOC_NUMBER,
+        EJE.COMPANY_CODE,
+        EJE.FISCAL_YEAR,
+        EJE.FISCAL_PERIOD,
+        EJE.COMPANY_NAME,
+        EJE.POSTING_DATE,
+        EJE.DOCUMENT_DATE,
+        EJE.DOC_TYPE,
+        EJE.DOC_STATUS,
+        EJE.REFERENCE,
+        EJE.IS_REVERSAL,
+        EJE.LEDGER,
+        EJE.LOCAL_CURRENCY,
+        EJE.CREATED_BY,
+        EJE.CREATED_AT;
+
+};

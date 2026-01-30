@@ -1,0 +1,187 @@
+namespace financial.entities;
+
+/**
+ * Fiscal Period Configuration
+ * Defines fiscal calendar structure for financial reporting
+ */
+@Analytics.dataCategory: #DIMENSION
+context E_FISCAL_PERIOD {
+
+    /**
+     * Period Type
+     */
+    type PeriodType : String(1) enum {
+        REGULAR = 'R';
+        ADJUSTMENT = 'A';
+        OPENING = 'O';
+        CLOSING = 'C';
+    };
+
+    /**
+     * Fiscal Year Variant Definition
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity FiscalYearVariant {
+        @Semantics.businessKey: true
+        key FISCAL_YEAR_VARIANT : String(2) not null;
+
+        @Semantics.text: true
+        VARIANT_NAME            : String(30);
+
+        VARIANT_DESCRIPTION     : String(100);
+
+        // Number of posting periods (typically 12)
+        NUMBER_OF_PERIODS       : Integer default 12;
+
+        // Number of special periods (adjustment periods)
+        NUMBER_OF_SPECIAL_PERIODS : Integer default 4;
+
+        // Calendar year shift (for fiscal years not matching calendar year)
+        YEAR_SHIFT              : Integer default 0;
+
+        // Year-dependent flag
+        IS_YEAR_DEPENDENT       : Boolean default false;
+
+        // Month for fiscal year end (1-12)
+        FISCAL_YEAR_END_MONTH   : Integer default 12;
+
+        // Day for fiscal year end
+        FISCAL_YEAR_END_DAY     : Integer default 31;
+    };
+
+    /**
+     * Fiscal Period Definition
+     * Calendar mapping for each fiscal period
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity FiscalPeriod {
+        @Analytics.dimension: true
+        key FISCAL_YEAR_VARIANT : String(2) not null;
+
+        @Analytics.dimension: true
+        key FISCAL_YEAR         : String(4) not null;
+
+        @Analytics.dimension: true
+        key FISCAL_PERIOD       : String(3) not null;
+
+        @Semantics.text: true
+        PERIOD_NAME             : String(30);
+
+        // Calendar date range for the period
+        @Semantics.businessDate.from: true
+        PERIOD_START_DATE       : LocalDate not null;
+
+        @Semantics.businessDate.to: true
+        PERIOD_END_DATE         : LocalDate not null;
+
+        // Derived calendar attributes
+        @Analytics.dimension: true
+        YEAR_MONTH              : String(6);  // YYYYMM format
+
+        @Analytics.dimension: true
+        CALENDAR_YEAR           : String(4);
+
+        @Analytics.dimension: true
+        CALENDAR_MONTH          : String(2);
+
+        @Analytics.dimension: true
+        CALENDAR_QUARTER        : String(1);
+
+        @Analytics.dimension: true
+        QUARTER                 : String(2);  // Q1, Q2, Q3, Q4
+
+        @Analytics.dimension: true
+        HALF_YEAR               : String(2);  // H1, H2
+
+        // Period type
+        PERIOD_TYPE             : PeriodType default 'R';
+
+        // Adjustment period indicator
+        IS_ADJUSTMENT_PERIOD    : Boolean default false;
+
+        // Opening period indicator
+        IS_OPENING_PERIOD       : Boolean default false;
+
+        // Closing period indicator
+        IS_CLOSING_PERIOD       : Boolean default false;
+
+        // Derived fields for analysis
+        DAYS_IN_PERIOD          : Integer;
+
+        WEEKDAYS_IN_PERIOD      : Integer;
+
+        // Sequence number for ordering
+        PERIOD_SEQUENCE         : Integer;
+
+        // YTD sequence (1 for first period of fiscal year)
+        YTD_SEQUENCE            : Integer;
+    };
+
+    /**
+     * Posting Period Control
+     * Controls which periods are open for posting
+     */
+    entity PostingPeriodControl {
+        key POSTING_PERIOD_VARIANT : String(4) not null;
+        key ACCOUNT_TYPE        : String(1) not null;  // A, D, K, M, S
+        key FROM_ACCOUNT        : String(10) not null;
+        key TO_ACCOUNT          : String(10) not null;
+
+        // Period 1 - typically current period
+        FROM_PERIOD_1           : String(3);
+        FROM_YEAR_1             : String(4);
+        TO_PERIOD_1             : String(3);
+        TO_YEAR_1               : String(4);
+
+        // Period 2 - typically previous period for adjustments
+        FROM_PERIOD_2           : String(3);
+        FROM_YEAR_2             : String(4);
+        TO_PERIOD_2             : String(3);
+        TO_YEAR_2               : String(4);
+    };
+
+    /**
+     * Calendar Date to Fiscal Period Mapping
+     * For quick lookup of fiscal period from any date
+     */
+    entity CalendarToFiscalMapping {
+        key FISCAL_YEAR_VARIANT : String(2) not null;
+        key CALENDAR_DATE       : LocalDate not null;
+
+        FISCAL_YEAR             : String(4) not null;
+        FISCAL_PERIOD           : String(3) not null;
+
+        // Additional derived fields
+        YEAR_MONTH              : String(6);
+        QUARTER                 : String(2);
+        WEEK_NUMBER             : Integer;
+        DAY_OF_WEEK             : Integer;
+        IS_WEEKEND              : Boolean;
+        IS_HOLIDAY              : Boolean;
+    };
+
+    /**
+     * Year-End Closing Status
+     * Tracks closing activities for each fiscal year
+     */
+    entity YearEndClosingStatus {
+        key COMPANY_CODE        : String(4) not null;
+        key FISCAL_YEAR         : String(4) not null;
+
+        CLOSING_STATUS          : String(1);  // O = Open, P = In Progress, C = Closed
+
+        BALANCE_CARRYFORWARD_DATE : LocalDate;
+        BALANCE_CARRYFORWARD_BY : String(12);
+
+        PL_CLOSING_DATE         : LocalDate;
+        PL_CLOSING_BY           : String(12);
+
+        FINAL_CLOSING_DATE      : LocalDate;
+        FINAL_CLOSING_BY        : String(12);
+
+        IS_REOPENED             : Boolean default false;
+        REOPEN_DATE             : LocalDate;
+        REOPEN_BY               : String(12);
+    };
+
+};

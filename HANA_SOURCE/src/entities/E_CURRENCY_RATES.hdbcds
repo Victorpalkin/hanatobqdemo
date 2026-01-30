@@ -1,0 +1,179 @@
+namespace financial.entities;
+
+/**
+ * Currency Exchange Rates
+ * Exchange rate master data for currency conversion
+ * Supports multiple rate types and time-dependent rates
+ */
+@Analytics.dataCategory: #DIMENSION
+context E_CURRENCY_RATES {
+
+    /**
+     * Rate Type enumeration
+     */
+    type RateType : String(4) enum {
+        AVERAGE = 'M';      // Average rate for period
+        CLOSING = 'CLOS';   // Period-end closing rate
+        HISTORICAL = 'HIST'; // Historical rate
+        BUDGET = 'BUDG';    // Budget/Plan rate
+        SPOT = 'SPOT';      // Daily spot rate
+    };
+
+    /**
+     * Currency Exchange Rate Entity
+     * Time-dependent exchange rates with validity periods
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity CurrencyRate {
+        @Analytics.dimension: true
+        key RATE_TYPE           : RateType not null;
+
+        @Semantics.currencyCode: true
+        key FROM_CURRENCY       : String(3) not null;
+
+        @Semantics.currencyCode: true
+        key TO_CURRENCY         : String(3) not null;
+
+        @Semantics.businessDate.from: true
+        key VALID_FROM          : LocalDate not null;
+
+        // Exchange rate value
+        @Analytics.measure: true
+        EXCHANGE_RATE           : Decimal(14,6) not null;
+
+        // Ratio fields for indirect quotation
+        // e.g., 100 JPY = 0.90 USD -> RATIO_FROM = 100, RATIO_TO = 1
+        RATIO_FROM              : Decimal(9,0) default 1;
+        RATIO_TO                : Decimal(9,0) default 1;
+
+        // Calculated direct rate = EXCHANGE_RATE * RATIO_TO / RATIO_FROM
+        @Analytics.measure: true
+        DIRECT_RATE             : Decimal(14,6);
+
+        // Inverse rate for reverse conversion
+        @Analytics.measure: true
+        INVERSE_RATE            : Decimal(14,6);
+
+        // Source of rate
+        RATE_SOURCE             : String(10);
+
+        // Validity end (derived from next VALID_FROM)
+        VALID_TO                : LocalDate default '9999-12-31';
+
+        // Audit fields
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.user.createdBy: true
+        CREATED_BY              : String(12);
+    };
+
+    /**
+     * Currency Master Data
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity Currency {
+        @Semantics.currencyCode: true
+        @Semantics.businessKey: true
+        key CURRENCY_CODE       : String(3) not null;
+
+        @Semantics.text: true
+        CURRENCY_NAME           : String(40);
+
+        CURRENCY_SYMBOL         : String(5);
+
+        // Number of decimal places
+        DECIMAL_PLACES          : Integer default 2;
+
+        // ISO numeric code
+        ISO_CODE                : String(3);
+
+        // Active flag
+        IS_ACTIVE               : Boolean default true;
+    };
+
+    /**
+     * Currency Text
+     * Multi-language currency descriptions
+     */
+    entity CurrencyText {
+        key CURRENCY_CODE       : String(3) not null;
+        @Semantics.language: true
+        key LANGUAGE            : String(2) not null;
+
+        @Semantics.text: true
+        CURRENCY_NAME           : String(40);
+
+        CURRENCY_LONG_TEXT      : String(100);
+    };
+
+    /**
+     * Rate Type Definition
+     * Configuration for exchange rate types
+     */
+    entity RateTypeDefinition {
+        @Semantics.businessKey: true
+        key RATE_TYPE           : String(4) not null;
+
+        @Semantics.text: true
+        RATE_TYPE_NAME          : String(30);
+
+        RATE_TYPE_DESCRIPTION   : String(100);
+
+        // Reference rate type for fallback
+        REFERENCE_RATE_TYPE     : String(4);
+
+        // Indicates if this is the default rate type
+        IS_DEFAULT              : Boolean default false;
+
+        // Usage indicator
+        // C = Closing/Translation, R = Remeasurement, P = Planning
+        USAGE                   : String(1);
+
+        IS_ACTIVE               : Boolean default true;
+    };
+
+    /**
+     * Translation Rate Assignment
+     * Assigns rate types for specific conversion scenarios
+     */
+    entity TranslationRateAssignment {
+        key RATE_TYPE_PROFILE   : String(4) not null;
+        key GL_ACCOUNT_TYPE     : String(1) not null;  // Asset, Liability, etc.
+        key FS_ITEM             : String(20);
+
+        RATE_TYPE               : String(4) not null;
+
+        // Override for specific scenarios
+        RATE_TYPE_OVERRIDE      : String(4);
+
+        VALID_FROM              : LocalDate;
+        VALID_TO                : LocalDate default '9999-12-31';
+    };
+
+    /**
+     * Period Exchange Rates
+     * Pre-calculated rates for specific periods (for performance)
+     */
+    entity PeriodExchangeRate {
+        key FISCAL_YEAR         : String(4) not null;
+        key FISCAL_PERIOD       : String(3) not null;
+        key RATE_TYPE           : String(4) not null;
+        key FROM_CURRENCY       : String(3) not null;
+        key TO_CURRENCY         : String(3) not null;
+
+        // Average rate for the period
+        AVERAGE_RATE            : Decimal(14,6);
+
+        // Period-end rate
+        CLOSING_RATE            : Decimal(14,6);
+
+        // Period-start rate
+        OPENING_RATE            : Decimal(14,6);
+
+        // Variance from previous period
+        RATE_VARIANCE           : Decimal(14,6);
+        VARIANCE_PERCENT        : Decimal(7,4);
+    };
+
+};

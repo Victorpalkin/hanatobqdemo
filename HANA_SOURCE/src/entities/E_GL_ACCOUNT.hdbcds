@@ -1,0 +1,101 @@
+namespace financial.entities;
+
+using financial.entities::E_COMPANY_CODE;
+
+/**
+ * General Ledger Account Master Data
+ * Contains chart of accounts with account classifications for financial reporting
+ */
+@Analytics.dataCategory: #DIMENSION
+@Semantics.cumulativeMetricType: #AGGREGATION
+context E_GL_ACCOUNT {
+
+    /**
+     * Account Type enumeration for financial statement classification
+     */
+    type AccountType : String(1) enum {
+        ASSET = 'A';
+        LIABILITY = 'L';
+        EQUITY = 'E';
+        REVENUE = 'R';
+        EXPENSE = 'X';
+    };
+
+    /**
+     * Account Group for grouping similar accounts
+     */
+    type AccountGroup : String(4);
+
+    /**
+     * GL Account Master Entity
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity GLAccount {
+        @Semantics.businessKey: true
+        key ACCOUNT_NUMBER      : String(10) not null;
+
+        @Semantics.text: true
+        ACCOUNT_NAME            : String(100);
+
+        @Analytics.dimension: true
+        ACCOUNT_TYPE            : AccountType not null;
+
+        @Analytics.dimension: true
+        ACCOUNT_GROUP           : AccountGroup;
+
+        // Financial Statement Item mapping
+        @Analytics.dimension: true
+        FS_ITEM                 : String(20);
+
+        // Indicates if account is for statistical posting only
+        @Analytics.defaultAggregation: #NOP
+        IS_STATISTICAL          : Boolean default false;
+
+        // Account currency restriction (null = all currencies allowed)
+        @Semantics.currencyCode: true
+        CURRENCY                : String(3);
+
+        // Balance Sheet or P&L indicator
+        @Analytics.dimension: true
+        BS_PL_INDICATOR         : String(1);  // 'B' = Balance Sheet, 'P' = P&L
+
+        // Debit/Credit indicator for normal balance
+        NORMAL_BALANCE          : String(1);  // 'D' = Debit, 'C' = Credit
+
+        // Account is blocked for posting
+        IS_BLOCKED              : Boolean default false;
+
+        // Chart of Accounts
+        @Analytics.dimension: true
+        CHART_OF_ACCOUNTS       : String(4) not null;
+
+        // Creation and change tracking
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.systemDateTime.lastChangedAt: true
+        CHANGED_AT              : UTCTimestamp;
+
+        @Semantics.user.createdBy: true
+        CREATED_BY              : String(12);
+
+        @Semantics.user.lastChangedBy: true
+        CHANGED_BY              : String(12);
+    };
+
+    /**
+     * Text table for multi-language account descriptions
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity GLAccountText {
+        key ACCOUNT_NUMBER      : String(10) not null;
+        @Semantics.language: true
+        key LANGUAGE            : String(2) not null;
+
+        @Semantics.text: true
+        ACCOUNT_NAME            : String(100);
+
+        ACCOUNT_LONG_TEXT       : String(250);
+    };
+
+};

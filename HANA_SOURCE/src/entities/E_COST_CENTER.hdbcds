@@ -1,0 +1,171 @@
+namespace financial.entities;
+
+/**
+ * Cost Center Master Data
+ * Organizational unit for cost collection with hierarchical structure
+ * Supports time-dependent attributes and self-referential hierarchy
+ */
+@Analytics.dataCategory: #DIMENSION
+context E_COST_CENTER {
+
+    /**
+     * Cost Center Status
+     */
+    type CostCenterStatus : String(1) enum {
+        ACTIVE = 'A';
+        INACTIVE = 'I';
+        LOCKED = 'L';
+    };
+
+    /**
+     * Cost Center Category
+     */
+    type CostCenterCategory : String(1) enum {
+        PRODUCTION = 'P';
+        ADMINISTRATION = 'A';
+        SALES = 'S';
+        RESEARCH = 'R';
+        OVERHEAD = 'O';
+    };
+
+    /**
+     * Cost Center Master Entity
+     * Time-dependent master data with validity periods
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity CostCenter {
+        @Semantics.businessKey: true
+        key COST_CENTER_ID      : String(10) not null;
+
+        // Validity period for time-dependent attributes
+        @Semantics.businessDate.from: true
+        key VALID_FROM          : LocalDate not null;
+
+        @Semantics.businessDate.to: true
+        VALID_TO                : LocalDate not null default '9999-12-31';
+
+        @Semantics.text: true
+        COST_CENTER_NAME        : String(40);
+
+        COST_CENTER_LONG_TEXT   : String(100);
+
+        // Responsible person (manager)
+        @Analytics.dimension: true
+        RESPONSIBLE_PERSON      : String(12);
+
+        // Organizational assignments
+        @Analytics.dimension: true
+        COMPANY_CODE            : String(4) not null;
+
+        @Analytics.dimension: true
+        CONTROLLING_AREA        : String(4) not null;
+
+        @Analytics.dimension: true
+        BUSINESS_AREA           : String(4);
+
+        @Analytics.dimension: true
+        FUNCTIONAL_AREA         : String(16);
+
+        // Hierarchy information - self-referential for parent-child
+        @Analytics.dimension: true
+        HIERARCHY_NODE          : String(20);
+
+        @Analytics.dimension: true
+        PARENT_COST_CENTER      : String(10);  // Self-reference
+
+        @Analytics.dimension: true
+        HIERARCHY_LEVEL         : Integer;
+
+        // Cost center category and status
+        COST_CENTER_CATEGORY    : CostCenterCategory;
+
+        STATUS                  : CostCenterStatus default 'A';
+
+        // Profit center assignment
+        @Analytics.dimension: true
+        PROFIT_CENTER           : String(10);
+
+        // Currency settings
+        @Semantics.currencyCode: true
+        CURRENCY                : String(3);
+
+        // Activity type for allocation
+        @Analytics.dimension: true
+        PRIMARY_ACTIVITY_TYPE   : String(6);
+
+        // Lock indicator
+        IS_LOCKED_ACTUAL        : Boolean default false;
+        IS_LOCKED_PLAN          : Boolean default false;
+
+        // Audit fields
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.systemDateTime.lastChangedAt: true
+        CHANGED_AT              : UTCTimestamp;
+
+        @Semantics.user.createdBy: true
+        CREATED_BY              : String(12);
+
+        @Semantics.user.lastChangedBy: true
+        CHANGED_BY              : String(12);
+    };
+
+    /**
+     * Cost Center Hierarchy Definition
+     * Defines the standard hierarchy structure for cost center reporting
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity CostCenterHierarchy {
+        key HIERARCHY_ID        : String(20) not null;
+        key NODE_ID             : String(20) not null;
+
+        @Semantics.text: true
+        NODE_NAME               : String(40);
+
+        PARENT_NODE_ID          : String(20);
+
+        // Node can be either a group or a cost center
+        NODE_TYPE               : String(1);  // 'G' = Group, 'C' = Cost Center
+
+        // If NODE_TYPE = 'C', this links to actual cost center
+        COST_CENTER_ID          : String(10);
+
+        HIERARCHY_LEVEL         : Integer;
+
+        // Sequence within parent for ordering
+        SEQUENCE_NUMBER         : Integer;
+
+        // Validity
+        VALID_FROM              : LocalDate;
+        VALID_TO                : LocalDate default '9999-12-31';
+    };
+
+    /**
+     * Cost Center Group
+     * Groups of cost centers for reporting purposes
+     */
+    entity CostCenterGroup {
+        key GROUP_ID            : String(10) not null;
+
+        @Semantics.text: true
+        GROUP_NAME              : String(40);
+
+        GROUP_DESCRIPTION       : String(100);
+
+        CONTROLLING_AREA        : String(4) not null;
+    };
+
+    /**
+     * Cost Center Group Assignment
+     * Links cost centers to groups (many-to-many)
+     */
+    entity CostCenterGroupAssignment {
+        key GROUP_ID            : String(10) not null;
+        key COST_CENTER_ID      : String(10) not null;
+
+        VALID_FROM              : LocalDate;
+        VALID_TO                : LocalDate default '9999-12-31';
+    };
+
+};

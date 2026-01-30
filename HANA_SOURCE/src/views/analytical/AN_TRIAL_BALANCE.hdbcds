@@ -1,0 +1,536 @@
+namespace financial.views.analytical;
+
+using financial.views.basic::V_GL_BALANCE.GLBalance;
+using financial.views.basic::V_GL_BALANCE.GLBalanceWithRunningTotal;
+using financial.views.basic::V_JOURNAL_ENTRIES_ENRICHED.EnrichedJournalEntryItem;
+using financial.entities::E_ACCOUNT_HIERARCHY.HierarchyNode;
+using financial.entities::E_ACCOUNT_HIERARCHY.AccountHierarchyMapping;
+using financial.entities::E_GL_ACCOUNT.GLAccount;
+using financial.entities::E_FISCAL_PERIOD.FiscalPeriod;
+
+/**
+ * AN_TRIAL_BALANCE - Analytical Trial Balance View
+ *
+ * Provides trial balance reporting with:
+ * - Opening/Closing balance calculation
+ * - Period movements (Debit/Credit totals)
+ * - Hierarchy rollup for financial statement structure
+ * - Input parameter for reporting date
+ * - YTD calculations
+ *
+ * Layer 3 - Analytical CDS View
+ */
+@Analytics.dataCategory: #CUBE
+@Analytics.query: true
+context AN_TRIAL_BALANCE {
+
+    /**
+     * Period Opening Balance
+     * Calculates the opening balance for a given period
+     * For P&L accounts, opening balance is zero at fiscal year start
+     */
+    @Analytics.dataCategory: #CUBE
+    define view OpeningBalance
+        with parameters
+            IP_COMPANY_CODE : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from GLBalanceWithRunningTotal(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as GB
+    inner join GLAccount as GLA
+        on GB.GL_ACCOUNT = GLA.ACCOUNT_NUMBER
+    {
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY,
+
+        -- Opening Balance: Sum of all prior periods
+        -- For P&L accounts, only within fiscal year
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case
+            when GB.BS_PL_INDICATOR = 'B' then GB.BALANCE_LC
+            when GB.BS_PL_INDICATOR = 'P' and GB.FISCAL_YEAR = :IP_FISCAL_YEAR then GB.BALANCE_LC
+            else 0
+        end) as OPENING_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(case
+            when GB.BS_PL_INDICATOR = 'B' then GB.BALANCE_TC
+            when GB.BS_PL_INDICATOR = 'P' and GB.FISCAL_YEAR = :IP_FISCAL_YEAR then GB.BALANCE_TC
+            else 0
+        end) as OPENING_BALANCE_TC
+    }
+    where GB.COMPANY_CODE = :IP_COMPANY_CODE
+      and GB.LEDGER = :IP_LEDGER
+      and (
+          -- Prior fiscal years (for BS accounts)
+          (GB.BS_PL_INDICATOR = 'B' and (
+              GB.FISCAL_YEAR < :IP_FISCAL_YEAR
+              or (GB.FISCAL_YEAR = :IP_FISCAL_YEAR and GB.FISCAL_PERIOD < :IP_FISCAL_PERIOD)
+          ))
+          or
+          -- Current fiscal year prior periods (for P&L accounts)
+          (GB.BS_PL_INDICATOR = 'P' and GB.FISCAL_YEAR = :IP_FISCAL_YEAR and GB.FISCAL_PERIOD < :IP_FISCAL_PERIOD)
+      )
+    group by
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY;
+
+    /**
+     * Period Movement
+     * Calculates debit/credit movements for the specified period
+     */
+    @Analytics.dataCategory: #CUBE
+    define view PeriodMovement
+        with parameters
+            IP_COMPANY_CODE : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from GLBalance(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as GB
+    {
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.FISCAL_PERIOD,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY,
+
+        -- Period Debits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.DEBIT_AMOUNT_LC) as PERIOD_DEBIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.DEBIT_AMOUNT_TC) as PERIOD_DEBIT_TC,
+
+        -- Period Credits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.CREDIT_AMOUNT_LC) as PERIOD_CREDIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.CREDIT_AMOUNT_TC) as PERIOD_CREDIT_TC,
+
+        -- Net Movement
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.BALANCE_LC) as PERIOD_MOVEMENT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.BALANCE_TC) as PERIOD_MOVEMENT_TC,
+
+        -- Transaction Count
+        @Analytics.measure: true
+        sum(GB.TRANSACTION_COUNT) as TRANSACTION_COUNT
+    }
+    where GB.COMPANY_CODE = :IP_COMPANY_CODE
+      and GB.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and GB.FISCAL_PERIOD = :IP_FISCAL_PERIOD
+      and GB.LEDGER = :IP_LEDGER
+    group by
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.FISCAL_YEAR,
+        GB.FISCAL_PERIOD,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY;
+
+    /**
+     * Complete Trial Balance
+     * Combines opening balance, period movement, and closing balance
+     */
+    @Analytics.dataCategory: #CUBE
+    @Analytics.query: true
+    define view TrialBalance
+        with parameters
+            IP_COMPANY_CODE : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from GLAccount as GLA
+    left outer join OpeningBalance(
+        IP_COMPANY_CODE => :IP_COMPANY_CODE,
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE,
+        IP_LEDGER => :IP_LEDGER
+    ) as OB
+        on GLA.ACCOUNT_NUMBER = OB.GL_ACCOUNT
+    left outer join PeriodMovement(
+        IP_COMPANY_CODE => :IP_COMPANY_CODE,
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE,
+        IP_LEDGER => :IP_LEDGER
+    ) as PM
+        on GLA.ACCOUNT_NUMBER = PM.GL_ACCOUNT
+        and coalesce(OB.COST_CENTER, '') = coalesce(PM.COST_CENTER, '')
+        and coalesce(OB.PROFIT_CENTER, '') = coalesce(PM.PROFIT_CENTER, '')
+    {
+        -- Dimensions
+        @Analytics.dimension: true
+        :IP_COMPANY_CODE as COMPANY_CODE,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_NUMBER as GL_ACCOUNT,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_TYPE,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_GROUP,
+
+        @Analytics.dimension: true
+        GLA.FS_ITEM,
+
+        @Analytics.dimension: true
+        GLA.BS_PL_INDICATOR,
+
+        @Analytics.dimension: true
+        :IP_FISCAL_YEAR as FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        :IP_FISCAL_PERIOD as FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        coalesce(OB.COST_CENTER, PM.COST_CENTER) as COST_CENTER,
+
+        @Analytics.dimension: true
+        coalesce(OB.PROFIT_CENTER, PM.PROFIT_CENTER) as PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        coalesce(OB.SEGMENT, PM.SEGMENT) as SEGMENT,
+
+        @Analytics.dimension: true
+        :IP_LEDGER as LEDGER,
+
+        @Semantics.currencyCode: true
+        coalesce(OB.LOCAL_CURRENCY, PM.LOCAL_CURRENCY) as LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        :IP_TARGET_CURRENCY as TARGET_CURRENCY,
+
+        -- Opening Balance
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(OB.OPENING_BALANCE_LC, 0) as OPENING_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(OB.OPENING_BALANCE_TC, 0) as OPENING_BALANCE_TC,
+
+        -- Period Debits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(PM.PERIOD_DEBIT_LC, 0) as PERIOD_DEBIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(PM.PERIOD_DEBIT_TC, 0) as PERIOD_DEBIT_TC,
+
+        -- Period Credits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(PM.PERIOD_CREDIT_LC, 0) as PERIOD_CREDIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(PM.PERIOD_CREDIT_TC, 0) as PERIOD_CREDIT_TC,
+
+        -- Period Movement
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(PM.PERIOD_MOVEMENT_LC, 0) as PERIOD_MOVEMENT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(PM.PERIOD_MOVEMENT_TC, 0) as PERIOD_MOVEMENT_TC,
+
+        -- Closing Balance = Opening + Movement
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(OB.OPENING_BALANCE_LC, 0) + coalesce(PM.PERIOD_MOVEMENT_LC, 0) as CLOSING_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        @DefaultAggregation: #SUM
+        coalesce(OB.OPENING_BALANCE_TC, 0) + coalesce(PM.PERIOD_MOVEMENT_TC, 0) as CLOSING_BALANCE_TC,
+
+        -- Transaction Count
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        coalesce(PM.TRANSACTION_COUNT, 0) as TRANSACTION_COUNT
+    }
+    where OB.GL_ACCOUNT is not null or PM.GL_ACCOUNT is not null;
+
+    /**
+     * Trial Balance with Hierarchy
+     * Adds hierarchy node information for rollup reporting
+     */
+    @Analytics.dataCategory: #CUBE
+    @Analytics.query: true
+    define view TrialBalanceWithHierarchy
+        with parameters
+            IP_COMPANY_CODE : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4),
+            IP_HIERARCHY_ID : String(20)
+    as select from TrialBalance(
+        IP_COMPANY_CODE => :IP_COMPANY_CODE,
+        IP_FISCAL_YEAR => :IP_FISCAL_YEAR,
+        IP_FISCAL_PERIOD => :IP_FISCAL_PERIOD,
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE,
+        IP_LEDGER => :IP_LEDGER
+    ) as TB
+    left outer join AccountHierarchyMapping as AHM
+        on TB.GL_ACCOUNT = AHM.GL_ACCOUNT
+        and AHM.HIERARCHY_ID = :IP_HIERARCHY_ID
+    left outer join HierarchyNode as HN
+        on AHM.HIERARCHY_ID = HN.HIERARCHY_ID
+        and AHM.NODE_ID = HN.NODE_ID
+    {
+        -- Account dimensions
+        TB.COMPANY_CODE,
+        TB.GL_ACCOUNT,
+        TB.ACCOUNT_NAME,
+        TB.ACCOUNT_TYPE,
+        TB.ACCOUNT_GROUP,
+        TB.FS_ITEM,
+        TB.BS_PL_INDICATOR,
+        TB.FISCAL_YEAR,
+        TB.FISCAL_PERIOD,
+        TB.COST_CENTER,
+        TB.PROFIT_CENTER,
+        TB.SEGMENT,
+        TB.LEDGER,
+        TB.LOCAL_CURRENCY,
+        TB.TARGET_CURRENCY,
+
+        -- Hierarchy dimensions
+        @Analytics.dimension: true
+        :IP_HIERARCHY_ID as HIERARCHY_ID,
+
+        @Analytics.dimension: true
+        HN.NODE_ID,
+
+        @Analytics.dimension: true
+        HN.NODE_NAME,
+
+        @Analytics.dimension: true
+        HN.PARENT_NODE_ID,
+
+        @Analytics.dimension: true
+        HN.LEVEL as HIERARCHY_LEVEL,
+
+        @Analytics.dimension: true
+        HN.FS_LINE_ITEM,
+
+        HN.SIGN_INDICATOR,
+        HN.HIERARCHY_PATH,
+
+        -- Measures (with sign adjustment based on hierarchy)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.OPENING_BALANCE_LC as OPENING_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.OPENING_BALANCE_TC as OPENING_BALANCE_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.PERIOD_DEBIT_LC as PERIOD_DEBIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.PERIOD_DEBIT_TC as PERIOD_DEBIT_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.PERIOD_CREDIT_LC as PERIOD_CREDIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.PERIOD_CREDIT_TC as PERIOD_CREDIT_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.PERIOD_MOVEMENT_LC as PERIOD_MOVEMENT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.PERIOD_MOVEMENT_TC as PERIOD_MOVEMENT_TC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.CLOSING_BALANCE_LC as CLOSING_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        case when HN.SIGN_INDICATOR = '-' then -1 else 1 end * TB.CLOSING_BALANCE_TC as CLOSING_BALANCE_TC,
+
+        TB.TRANSACTION_COUNT
+    };
+
+    /**
+     * YTD Trial Balance
+     * Year-to-date calculations up to the specified period
+     */
+    @Analytics.dataCategory: #CUBE
+    define view YTDTrialBalance
+        with parameters
+            IP_COMPANY_CODE : String(4),
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_TARGET_CURRENCY : String(3),
+            IP_EXCHANGE_RATE_TYPE : String(4),
+            IP_LEDGER : String(4)
+    as select from GLBalance(
+        IP_TARGET_CURRENCY => :IP_TARGET_CURRENCY,
+        IP_EXCHANGE_RATE_TYPE => :IP_EXCHANGE_RATE_TYPE
+    ) as GB
+    {
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        :IP_FISCAL_YEAR as FISCAL_YEAR,
+        :IP_FISCAL_PERIOD as FISCAL_PERIOD,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY,
+
+        -- YTD Debits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.DEBIT_AMOUNT_LC) as YTD_DEBIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.DEBIT_AMOUNT_TC) as YTD_DEBIT_TC,
+
+        -- YTD Credits
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.CREDIT_AMOUNT_LC) as YTD_CREDIT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.CREDIT_AMOUNT_TC) as YTD_CREDIT_TC,
+
+        -- YTD Balance
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(GB.BALANCE_LC) as YTD_BALANCE_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TARGET_CURRENCY'
+        sum(GB.BALANCE_TC) as YTD_BALANCE_TC,
+
+        -- Transaction Count
+        @Analytics.measure: true
+        sum(GB.TRANSACTION_COUNT) as YTD_TRANSACTION_COUNT
+    }
+    where GB.COMPANY_CODE = :IP_COMPANY_CODE
+      and GB.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and GB.FISCAL_PERIOD <= :IP_FISCAL_PERIOD
+      and GB.LEDGER = :IP_LEDGER
+    group by
+        GB.COMPANY_CODE,
+        GB.GL_ACCOUNT,
+        GB.ACCOUNT_NAME,
+        GB.ACCOUNT_TYPE,
+        GB.ACCOUNT_GROUP,
+        GB.FS_ITEM,
+        GB.BS_PL_INDICATOR,
+        GB.COST_CENTER,
+        GB.PROFIT_CENTER,
+        GB.SEGMENT,
+        GB.LEDGER,
+        GB.LOCAL_CURRENCY,
+        GB.TARGET_CURRENCY;
+
+};

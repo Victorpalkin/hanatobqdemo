@@ -1,0 +1,509 @@
+namespace financial.views.basic;
+
+using financial.entities::E_JOURNAL_ENTRY_ITEM.JournalEntryItem;
+using financial.entities::E_JOURNAL_ENTRY.JournalEntry;
+using financial.entities::E_COMPANY_CODE.CompanyCode;
+using financial.entities::E_GL_ACCOUNT.GLAccount;
+using financial.entities::E_CURRENCY_RATES.CurrencyRate;
+
+/**
+ * V_INTERCOMPANY_ELIMINATION - Intercompany Elimination View
+ *
+ * Provides intercompany transaction matching and elimination with:
+ * - Partner company matching
+ * - Elimination entries generation
+ * - Group currency conversion
+ * - IC balance reconciliation
+ *
+ * Layer 2 - Basic CDS View
+ */
+@Analytics.dataCategory: #CUBE
+context V_INTERCOMPANY_ELIMINATION {
+
+    /**
+     * Intercompany Transaction Status
+     */
+    type ICStatus : String(1) enum {
+        MATCHED = 'M';
+        UNMATCHED = 'U';
+        PARTIAL = 'P';
+        ELIMINATED = 'E';
+    };
+
+    /**
+     * Base Intercompany Transactions
+     * Identifies all transactions with trading partners
+     */
+    @Analytics.dataCategory: #FACT
+    define view ICTransactionBase
+    as select from JournalEntryItem as JEI
+    inner join JournalEntry as JE
+        on JEI.DOC_NUMBER = JE.DOC_NUMBER
+        and JEI.COMPANY_CODE = JE.COMPANY_CODE
+        and JEI.FISCAL_YEAR = JE.FISCAL_YEAR
+    inner join CompanyCode as CC
+        on JEI.COMPANY_CODE = CC.COMPANY_CODE
+    inner join GLAccount as GLA
+        on JEI.GL_ACCOUNT = GLA.ACCOUNT_NUMBER
+    left outer join CompanyCode as PCC
+        on JEI.PARTNER_COMPANY = PCC.COMPANY_CODE
+    {
+        // ===== Document Identification =====
+        @Analytics.dimension: true
+        JEI.DOC_NUMBER,
+
+        @Analytics.dimension: true
+        JEI.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_PERIOD,
+
+        JEI.LINE_ITEM,
+
+        // ===== Sender Company =====
+        CC.COMPANY_NAME,
+        CC.COUNTRY,
+
+        @Semantics.currencyCode: true
+        CC.LOCAL_CURRENCY as SENDER_CURRENCY,
+
+        @Analytics.dimension: true
+        CC.CONSOLIDATION_GROUP,
+
+        // ===== Partner Company (Receiver) =====
+        @Analytics.dimension: true
+        JEI.PARTNER_COMPANY,
+
+        @Analytics.dimension: true
+        JEI.TRADING_PARTNER,
+
+        PCC.COMPANY_NAME as PARTNER_COMPANY_NAME,
+        PCC.COUNTRY as PARTNER_COUNTRY,
+
+        @Semantics.currencyCode: true
+        PCC.LOCAL_CURRENCY as PARTNER_CURRENCY,
+
+        @Analytics.dimension: true
+        PCC.CONSOLIDATION_GROUP as PARTNER_CONSOLIDATION_GROUP,
+
+        // ===== GL Account =====
+        @Analytics.dimension: true
+        JEI.GL_ACCOUNT,
+
+        GLA.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_TYPE,
+
+        @Analytics.dimension: true
+        GLA.FS_ITEM,
+
+        @Analytics.dimension: true
+        GLA.BS_PL_INDICATOR,
+
+        // ===== Additional Dimensions =====
+        @Analytics.dimension: true
+        JEI.PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        JEI.SEGMENT,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_SEGMENT,
+
+        // ===== Dates =====
+        JE.POSTING_DATE,
+        JE.DOCUMENT_DATE,
+
+        // ===== Document Info =====
+        JE.DOC_TYPE,
+        JE.REFERENCE,
+        JEI.LINE_ITEM_TEXT,
+
+        // ===== Debit/Credit =====
+        @Analytics.dimension: true
+        JEI.DEBIT_CREDIT_IND,
+
+        // ===== Currencies =====
+        @Semantics.currencyCode: true
+        JEI.TRANSACTION_CURRENCY,
+
+        @Semantics.currencyCode: true
+        JEI.LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        CC.GROUP_CURRENCY,
+
+        // ===== Amounts in Transaction Currency =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'TRANSACTION_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_TC,
+
+        // ===== Amounts in Local Currency =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_LC,
+
+        // ===== Amounts in Group Currency =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_GC,
+
+        // ===== Signed Amounts =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_LC
+            else -1 * JEI.AMOUNT_LC
+        end as SIGNED_AMOUNT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_GC
+            else -1 * JEI.AMOUNT_GC
+        end as SIGNED_AMOUNT_GC,
+
+        // ===== Ledger =====
+        @Analytics.dimension: true
+        JEI.LEDGER,
+
+        // ===== Flags =====
+        JEI.IS_STATISTICAL,
+
+        // ===== Audit =====
+        JE.CREATED_BY,
+        JE.CREATED_AT
+    }
+    where JEI.PARTNER_COMPANY is not null
+       or JEI.TRADING_PARTNER is not null;
+
+    /**
+     * Intercompany Matching View
+     * Matches transactions between sender and receiver companies
+     */
+    @Analytics.dataCategory: #FACT
+    define view ICMatching
+    as select from ICTransactionBase as SENDER
+    left outer join ICTransactionBase as RECEIVER
+        on SENDER.PARTNER_COMPANY = RECEIVER.COMPANY_CODE
+        and SENDER.COMPANY_CODE = RECEIVER.PARTNER_COMPANY
+        and SENDER.FISCAL_YEAR = RECEIVER.FISCAL_YEAR
+        and SENDER.FISCAL_PERIOD = RECEIVER.FISCAL_PERIOD
+        and SENDER.GL_ACCOUNT = RECEIVER.GL_ACCOUNT
+        and SENDER.REFERENCE = RECEIVER.REFERENCE
+        and SENDER.LEDGER = RECEIVER.LEDGER
+        -- Amounts should net to zero
+        and abs(SENDER.SIGNED_AMOUNT_GC + RECEIVER.SIGNED_AMOUNT_GC) < 0.01
+    {
+        // ===== Sender Side =====
+        @Analytics.dimension: true
+        SENDER.DOC_NUMBER as SENDER_DOC_NUMBER,
+
+        @Analytics.dimension: true
+        SENDER.COMPANY_CODE as SENDER_COMPANY_CODE,
+
+        SENDER.COMPANY_NAME as SENDER_COMPANY_NAME,
+
+        @Analytics.dimension: true
+        SENDER.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        SENDER.FISCAL_PERIOD,
+
+        SENDER.LINE_ITEM as SENDER_LINE_ITEM,
+        SENDER.POSTING_DATE,
+        SENDER.REFERENCE,
+
+        // ===== Receiver Side =====
+        @Analytics.dimension: true
+        RECEIVER.DOC_NUMBER as RECEIVER_DOC_NUMBER,
+
+        @Analytics.dimension: true
+        SENDER.PARTNER_COMPANY as RECEIVER_COMPANY_CODE,
+
+        SENDER.PARTNER_COMPANY_NAME as RECEIVER_COMPANY_NAME,
+
+        RECEIVER.LINE_ITEM as RECEIVER_LINE_ITEM,
+
+        // ===== Common Fields =====
+        @Analytics.dimension: true
+        SENDER.GL_ACCOUNT,
+
+        SENDER.ACCOUNT_NAME,
+        SENDER.ACCOUNT_TYPE,
+        SENDER.FS_ITEM,
+        SENDER.BS_PL_INDICATOR,
+
+        @Analytics.dimension: true
+        SENDER.CONSOLIDATION_GROUP,
+
+        @Analytics.dimension: true
+        SENDER.LEDGER,
+
+        // ===== Profit Centers =====
+        @Analytics.dimension: true
+        SENDER.PROFIT_CENTER as SENDER_PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        SENDER.PARTNER_PROFIT_CENTER as RECEIVER_PROFIT_CENTER,
+
+        // ===== Segments =====
+        @Analytics.dimension: true
+        SENDER.SEGMENT as SENDER_SEGMENT,
+
+        @Analytics.dimension: true
+        SENDER.PARTNER_SEGMENT as RECEIVER_SEGMENT,
+
+        // ===== Currencies =====
+        @Semantics.currencyCode: true
+        SENDER.SENDER_CURRENCY,
+
+        @Semantics.currencyCode: true
+        SENDER.PARTNER_CURRENCY as RECEIVER_CURRENCY,
+
+        @Semantics.currencyCode: true
+        SENDER.GROUP_CURRENCY,
+
+        // ===== Sender Amounts =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'SENDER_CURRENCY'
+        @DefaultAggregation: #SUM
+        SENDER.AMOUNT_LC as SENDER_AMOUNT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        SENDER.SIGNED_AMOUNT_GC as SENDER_AMOUNT_GC,
+
+        // ===== Receiver Amounts =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'RECEIVER_CURRENCY'
+        @DefaultAggregation: #SUM
+        RECEIVER.AMOUNT_LC as RECEIVER_AMOUNT_LC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        RECEIVER.SIGNED_AMOUNT_GC as RECEIVER_AMOUNT_GC,
+
+        // ===== Match Status =====
+        @Analytics.dimension: true
+        case
+            when RECEIVER.DOC_NUMBER is not null
+                 and abs(SENDER.SIGNED_AMOUNT_GC + RECEIVER.SIGNED_AMOUNT_GC) < 0.01 then 'M'
+            when RECEIVER.DOC_NUMBER is not null then 'P'
+            else 'U'
+        end as MATCH_STATUS,
+
+        // ===== Difference =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        SENDER.SIGNED_AMOUNT_GC + coalesce(RECEIVER.SIGNED_AMOUNT_GC, 0) as DIFFERENCE_GC,
+
+        // ===== Elimination Amount =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when RECEIVER.DOC_NUMBER is not null then SENDER.SIGNED_AMOUNT_GC
+            else 0
+        end as ELIMINATION_AMOUNT_GC
+    };
+
+    /**
+     * Intercompany Balance Summary
+     * Aggregated IC balances for reconciliation
+     */
+    @Analytics.dataCategory: #CUBE
+    define view ICBalanceSummary
+    as select from ICTransactionBase as ICT
+    {
+        @Analytics.dimension: true
+        ICT.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        ICT.FISCAL_PERIOD,
+
+        @Analytics.dimension: true
+        ICT.COMPANY_CODE,
+
+        ICT.COMPANY_NAME,
+
+        @Analytics.dimension: true
+        ICT.PARTNER_COMPANY,
+
+        ICT.PARTNER_COMPANY_NAME,
+
+        @Analytics.dimension: true
+        ICT.CONSOLIDATION_GROUP,
+
+        @Analytics.dimension: true
+        ICT.GL_ACCOUNT,
+
+        ICT.ACCOUNT_NAME,
+        ICT.ACCOUNT_TYPE,
+        ICT.FS_ITEM,
+        ICT.BS_PL_INDICATOR,
+
+        @Analytics.dimension: true
+        ICT.LEDGER,
+
+        @Semantics.currencyCode: true
+        ICT.GROUP_CURRENCY,
+
+        // ===== Aggregated Amounts =====
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        sum(ICT.SIGNED_AMOUNT_GC) as BALANCE_GC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        sum(case when ICT.DEBIT_CREDIT_IND = 'D' then ICT.AMOUNT_GC else 0 end) as DEBIT_GC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        sum(case when ICT.DEBIT_CREDIT_IND = 'C' then ICT.AMOUNT_GC else 0 end) as CREDIT_GC,
+
+        @Analytics.measure: true
+        count(*) as TRANSACTION_COUNT
+    }
+    group by
+        ICT.FISCAL_YEAR,
+        ICT.FISCAL_PERIOD,
+        ICT.COMPANY_CODE,
+        ICT.COMPANY_NAME,
+        ICT.PARTNER_COMPANY,
+        ICT.PARTNER_COMPANY_NAME,
+        ICT.CONSOLIDATION_GROUP,
+        ICT.GL_ACCOUNT,
+        ICT.ACCOUNT_NAME,
+        ICT.ACCOUNT_TYPE,
+        ICT.FS_ITEM,
+        ICT.BS_PL_INDICATOR,
+        ICT.LEDGER,
+        ICT.GROUP_CURRENCY;
+
+    /**
+     * Elimination Entries Generator
+     * Creates elimination journal entries for consolidation
+     */
+    @Analytics.dataCategory: #FACT
+    define view EliminationEntries
+        with parameters
+            IP_FISCAL_YEAR : String(4),
+            IP_FISCAL_PERIOD : String(3),
+            IP_CONSOLIDATION_GROUP : String(6)
+    as select from ICMatching as ICM
+    {
+        // Generate elimination document number
+        'ELIM' || ICM.FISCAL_YEAR || ICM.FISCAL_PERIOD || ICM.SENDER_COMPANY_CODE || ICM.RECEIVER_COMPANY_CODE as ELIM_DOC_NUMBER,
+
+        ICM.FISCAL_YEAR,
+        ICM.FISCAL_PERIOD,
+        ICM.CONSOLIDATION_GROUP,
+        ICM.SENDER_COMPANY_CODE,
+        ICM.SENDER_COMPANY_NAME,
+        ICM.RECEIVER_COMPANY_CODE,
+        ICM.RECEIVER_COMPANY_NAME,
+        ICM.GL_ACCOUNT,
+        ICM.ACCOUNT_NAME,
+        ICM.FS_ITEM,
+        ICM.BS_PL_INDICATOR,
+        ICM.LEDGER,
+        ICM.GROUP_CURRENCY,
+
+        -- Elimination reverses the sender amount
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        -1 * ICM.ELIMINATION_AMOUNT_GC as ELIMINATION_AMOUNT_GC,
+
+        -- Debit or Credit for elimination
+        case
+            when ICM.ELIMINATION_AMOUNT_GC > 0 then 'C'
+            else 'D'
+        end as ELIM_DEBIT_CREDIT,
+
+        ICM.MATCH_STATUS,
+        ICM.SENDER_DOC_NUMBER,
+        ICM.RECEIVER_DOC_NUMBER,
+        ICM.REFERENCE,
+        ICM.POSTING_DATE,
+
+        'CONSOLIDATION' as ELIMINATION_TYPE,
+        current_timestamp as ELIMINATION_TIMESTAMP
+    }
+    where ICM.MATCH_STATUS = 'M'
+      and ICM.FISCAL_YEAR = :IP_FISCAL_YEAR
+      and ICM.FISCAL_PERIOD = :IP_FISCAL_PERIOD
+      and ICM.CONSOLIDATION_GROUP = :IP_CONSOLIDATION_GROUP;
+
+    /**
+     * IC Reconciliation Report
+     * Shows unmatched and partially matched transactions
+     */
+    @Analytics.dataCategory: #CUBE
+    define view ICReconciliationReport
+    as select from ICMatching as ICM
+    {
+        ICM.FISCAL_YEAR,
+        ICM.FISCAL_PERIOD,
+        ICM.CONSOLIDATION_GROUP,
+        ICM.SENDER_COMPANY_CODE,
+        ICM.SENDER_COMPANY_NAME,
+        ICM.RECEIVER_COMPANY_CODE,
+        ICM.RECEIVER_COMPANY_NAME,
+        ICM.GL_ACCOUNT,
+        ICM.ACCOUNT_NAME,
+        ICM.MATCH_STATUS,
+        ICM.LEDGER,
+        ICM.GROUP_CURRENCY,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        sum(ICM.SENDER_AMOUNT_GC) as SENDER_BALANCE_GC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        sum(ICM.RECEIVER_AMOUNT_GC) as RECEIVER_BALANCE_GC,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        sum(ICM.DIFFERENCE_GC) as DIFFERENCE_GC,
+
+        @Analytics.measure: true
+        sum(case when ICM.MATCH_STATUS = 'M' then 1 else 0 end) as MATCHED_COUNT,
+
+        @Analytics.measure: true
+        sum(case when ICM.MATCH_STATUS = 'U' then 1 else 0 end) as UNMATCHED_COUNT,
+
+        @Analytics.measure: true
+        sum(case when ICM.MATCH_STATUS = 'P' then 1 else 0 end) as PARTIAL_COUNT
+    }
+    group by
+        ICM.FISCAL_YEAR,
+        ICM.FISCAL_PERIOD,
+        ICM.CONSOLIDATION_GROUP,
+        ICM.SENDER_COMPANY_CODE,
+        ICM.SENDER_COMPANY_NAME,
+        ICM.RECEIVER_COMPANY_CODE,
+        ICM.RECEIVER_COMPANY_NAME,
+        ICM.GL_ACCOUNT,
+        ICM.ACCOUNT_NAME,
+        ICM.MATCH_STATUS,
+        ICM.LEDGER,
+        ICM.GROUP_CURRENCY;
+
+};

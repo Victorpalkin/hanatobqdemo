@@ -1,0 +1,166 @@
+namespace financial.entities;
+
+/**
+ * Profit Center Master Data
+ * Organizational unit for profit responsibility and segment reporting
+ * Supports hierarchical structure and segment assignment
+ */
+@Analytics.dataCategory: #DIMENSION
+context E_PROFIT_CENTER {
+
+    /**
+     * Profit Center Status
+     */
+    type ProfitCenterStatus : String(1) enum {
+        ACTIVE = 'A';
+        INACTIVE = 'I';
+        LOCKED = 'L';
+    };
+
+    /**
+     * Profit Center Master Entity
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity ProfitCenter {
+        @Semantics.businessKey: true
+        key PROFIT_CENTER_ID    : String(10) not null;
+
+        // Validity period for time-dependent attributes
+        @Semantics.businessDate.from: true
+        key VALID_FROM          : LocalDate not null;
+
+        @Semantics.businessDate.to: true
+        VALID_TO                : LocalDate not null default '9999-12-31';
+
+        @Semantics.text: true
+        PROFIT_CENTER_NAME      : String(40);
+
+        PROFIT_CENTER_LONG_TEXT : String(100);
+
+        // Segment for segment reporting (IFRS 8)
+        @Analytics.dimension: true
+        SEGMENT                 : String(10);
+
+        // Organizational assignments
+        @Analytics.dimension: true
+        COMPANY_CODE            : String(4);
+
+        @Analytics.dimension: true
+        CONTROLLING_AREA        : String(4) not null;
+
+        @Analytics.dimension: true
+        BUSINESS_AREA           : String(4);
+
+        // Hierarchy information
+        @Analytics.dimension: true
+        HIERARCHY_NODE          : String(20);
+
+        @Analytics.dimension: true
+        PARENT_PROFIT_CENTER    : String(10);
+
+        @Analytics.dimension: true
+        HIERARCHY_LEVEL         : Integer;
+
+        // Responsible person (profit center manager)
+        @Analytics.dimension: true
+        RESPONSIBLE_PERSON      : String(12);
+
+        // Department assignment
+        @Analytics.dimension: true
+        DEPARTMENT              : String(10);
+
+        // Status
+        STATUS                  : ProfitCenterStatus default 'A';
+
+        // Lock indicators for posting
+        IS_LOCKED_ACTUAL        : Boolean default false;
+        IS_LOCKED_PLAN          : Boolean default false;
+
+        // Formula planning flag
+        IS_FORMULA_PLANNING     : Boolean default false;
+
+        // Audit fields
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.systemDateTime.lastChangedAt: true
+        CHANGED_AT              : UTCTimestamp;
+
+        @Semantics.user.createdBy: true
+        CREATED_BY              : String(12);
+
+        @Semantics.user.lastChangedBy: true
+        CHANGED_BY              : String(12);
+    };
+
+    /**
+     * Segment Master Data
+     * For IFRS 8 Segment Reporting
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity Segment {
+        @Semantics.businessKey: true
+        key SEGMENT             : String(10) not null;
+
+        @Semantics.text: true
+        SEGMENT_NAME            : String(40);
+
+        SEGMENT_DESCRIPTION     : String(100);
+
+        // Segment type (operating, geographic, etc.)
+        SEGMENT_TYPE            : String(1);
+
+        // Controlling area
+        CONTROLLING_AREA        : String(4);
+
+        // Parent segment for hierarchy
+        PARENT_SEGMENT          : String(10);
+
+        // Active flag
+        IS_ACTIVE               : Boolean default true;
+    };
+
+    /**
+     * Profit Center Hierarchy Definition
+     */
+    @Analytics.dataCategory: #DIMENSION
+    entity ProfitCenterHierarchy {
+        key HIERARCHY_ID        : String(20) not null;
+        key NODE_ID             : String(20) not null;
+
+        @Semantics.text: true
+        NODE_NAME               : String(40);
+
+        PARENT_NODE_ID          : String(20);
+
+        // Node can be either a group or a profit center
+        NODE_TYPE               : String(1);  // 'G' = Group, 'P' = Profit Center
+
+        // If NODE_TYPE = 'P', this links to actual profit center
+        PROFIT_CENTER_ID        : String(10);
+
+        HIERARCHY_LEVEL         : Integer;
+
+        // Sequence within parent for ordering
+        SEQUENCE_NUMBER         : Integer;
+
+        // Validity
+        VALID_FROM              : LocalDate;
+        VALID_TO                : LocalDate default '9999-12-31';
+    };
+
+    /**
+     * Profit Center Group
+     */
+    entity ProfitCenterGroup {
+        key GROUP_ID            : String(10) not null;
+
+        @Semantics.text: true
+        GROUP_NAME              : String(40);
+
+        GROUP_DESCRIPTION       : String(100);
+
+        CONTROLLING_AREA        : String(4) not null;
+    };
+
+};

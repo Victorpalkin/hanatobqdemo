@@ -1,0 +1,669 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                      id="financial.calculationviews::CV_PROFITABILITY_ANALYSIS"
+                      applyPrivilegeType="NONE"
+                      dataCategory="CUBE"
+                      schemaVersion="3.0"
+                      hierarchyGeneration="SQL"
+                      outputViewType="Aggregation"
+                      cacheInvalidationPeriod="NONE"
+                      enforceSqlExecution="false">
+
+  <descriptions defaultDescription="Profitability Analysis - Segment and Profit Center Performance"/>
+
+  <localVariables>
+    <!-- Input Parameters -->
+    <variable id="IP_FISCAL_YEAR" parameter="true">
+      <descriptions defaultDescription="Fiscal Year"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_FISCAL_PERIOD" parameter="true">
+      <descriptions defaultDescription="Fiscal Period"/>
+      <variableProperties datatype="NVARCHAR" length="3" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_TARGET_CURRENCY" parameter="true">
+      <descriptions defaultDescription="Target Currency"/>
+      <variableProperties datatype="NVARCHAR" length="3" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>USD</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_LEDGER" parameter="true">
+      <descriptions defaultDescription="Ledger"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>0L</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_SEGMENT_FILTER" parameter="true">
+      <descriptions defaultDescription="Segment Filter"/>
+      <variableProperties datatype="NVARCHAR" length="10" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="true" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_WHAT_IF_REVENUE_PCT" parameter="true">
+      <descriptions defaultDescription="What-If Revenue Change %"/>
+      <variableProperties datatype="DECIMAL" length="5" scale="2" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>0</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_WHAT_IF_COST_PCT" parameter="true">
+      <descriptions defaultDescription="What-If Cost Change %"/>
+      <variableProperties datatype="DECIMAL" length="5" scale="2" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>0</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+  </localVariables>
+
+  <variableMappings/>
+
+  <dataSources>
+    <!-- Profit Center P&L Data -->
+    <DataSource id="ProfitCenterPL">
+      <resourceUri>financial.views.analytical::AN_PROFIT_CENTER_PL.ProfitCenterMargins</resourceUri>
+    </DataSource>
+
+    <!-- Segment P&L Data -->
+    <DataSource id="SegmentPL">
+      <resourceUri>financial.views.analytical::AN_PROFIT_CENTER_PL.SegmentPL</resourceUri>
+    </DataSource>
+
+    <!-- Profit Center Master -->
+    <DataSource id="ProfitCenterMaster">
+      <resourceUri>financial.entities::E_PROFIT_CENTER.ProfitCenter</resourceUri>
+    </DataSource>
+
+    <!-- Segment Master -->
+    <DataSource id="SegmentMaster">
+      <resourceUri>financial.entities::E_PROFIT_CENTER.Segment</resourceUri>
+    </DataSource>
+
+    <!-- Profit Center Hierarchy -->
+    <DataSource id="ProfitCenterHierarchy">
+      <resourceUri>financial.entities::E_PROFIT_CENTER.ProfitCenterHierarchy</resourceUri>
+    </DataSource>
+  </dataSources>
+
+  <snapshotProcedures/>
+
+  <calculationViews>
+    <!-- Projection: Profit Center P&L -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_ProfitCenterPL">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PROFIT_CENTER_NAME"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="SEGMENT_NAME"/>
+        <viewAttribute id="SEGMENT_TYPE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="PARENT_PROFIT_CENTER"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="VERSION"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="REVENUE_LC"/>
+        <viewAttribute id="REVENUE_TC"/>
+        <viewAttribute id="COGS_LC"/>
+        <viewAttribute id="COGS_TC"/>
+        <viewAttribute id="GROSS_PROFIT_LC"/>
+        <viewAttribute id="GROSS_PROFIT_TC"/>
+        <viewAttribute id="OPERATING_EXPENSE_LC"/>
+        <viewAttribute id="OPERATING_EXPENSE_TC"/>
+        <viewAttribute id="OPERATING_PROFIT_LC"/>
+        <viewAttribute id="OPERATING_PROFIT_TC"/>
+        <viewAttribute id="GROSS_MARGIN_PCT"/>
+        <viewAttribute id="OPERATING_MARGIN_PCT"/>
+        <viewAttribute id="COGS_RATIO_PCT"/>
+        <viewAttribute id="OPEX_RATIO_PCT"/>
+        <viewAttribute id="TRANSACTION_COUNT"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <!-- Analysis Level -->
+        <calculatedViewAttribute id="ANALYSIS_LEVEL" datatype="NVARCHAR" length="20">
+          <formula>'Profit Center'</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Adjusted Revenue -->
+        <calculatedViewAttribute id="WHATIF_REVENUE_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100)</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Adjusted COGS -->
+        <calculatedViewAttribute id="WHATIF_COGS_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;COGS_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100)</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Adjusted OpEx -->
+        <calculatedViewAttribute id="WHATIF_OPEX_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;OPERATING_EXPENSE_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100)</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Gross Profit -->
+        <calculatedViewAttribute id="WHATIF_GROSS_PROFIT_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100) - &quot;COGS_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100)</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Operating Profit -->
+        <calculatedViewAttribute id="WHATIF_OPERATING_PROFIT_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100) - &quot;COGS_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100) - &quot;OPERATING_EXPENSE_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100)</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Gross Margin % -->
+        <calculatedViewAttribute id="WHATIF_GROSS_MARGIN_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>CASE WHEN &quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100) = 0 THEN 0
+                       ELSE (&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100) - &quot;COGS_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100)) / (&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100)) * 100
+                  END</formula>
+        </calculatedViewAttribute>
+
+        <!-- What-If Operating Margin % -->
+        <calculatedViewAttribute id="WHATIF_OPERATING_MARGIN_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>CASE WHEN &quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100) = 0 THEN 0
+                       ELSE (&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100) - &quot;COGS_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100) - &quot;OPERATING_EXPENSE_LC&quot; * (1 + $$IP_WHAT_IF_COST_PCT$$ / 100)) / (&quot;REVENUE_LC&quot; * (1 + $$IP_WHAT_IF_REVENUE_PCT$$ / 100)) * 100
+                  END</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="ProfitCenterPL"/>
+    </calculationView>
+
+    <!-- Join: Profit Center with Master Data -->
+    <calculationView xsi:type="Calculation:JoinView" id="Join_ProfitCenterMaster"
+                     joinType="leftOuter"
+                     cardinality="CN_1"
+                     dynamicJoin="false"
+                     optimizeJoinColumns="true">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PROFIT_CENTER_NAME"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="SEGMENT_NAME"/>
+        <viewAttribute id="SEGMENT_TYPE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="PARENT_PROFIT_CENTER"/>
+        <viewAttribute id="PC_HIERARCHY_NODE"/>
+        <viewAttribute id="PC_HIERARCHY_LEVEL"/>
+        <viewAttribute id="RESPONSIBLE_PERSON"/>
+        <viewAttribute id="DEPARTMENT"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="VERSION"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="ANALYSIS_LEVEL"/>
+        <viewAttribute id="REVENUE_LC" aggregationType="sum"/>
+        <viewAttribute id="REVENUE_TC" aggregationType="sum"/>
+        <viewAttribute id="COGS_LC" aggregationType="sum"/>
+        <viewAttribute id="COGS_TC" aggregationType="sum"/>
+        <viewAttribute id="GROSS_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="GROSS_PROFIT_TC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_EXPENSE_LC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_EXPENSE_TC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_PROFIT_TC" aggregationType="sum"/>
+        <viewAttribute id="GROSS_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="OPERATING_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="COGS_RATIO_PCT" aggregationType="avg"/>
+        <viewAttribute id="OPEX_RATIO_PCT" aggregationType="avg"/>
+        <viewAttribute id="WHATIF_REVENUE_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_COGS_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_OPEX_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_GROSS_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_OPERATING_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_GROSS_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="WHATIF_OPERATING_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="TRANSACTION_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="Projection_ProfitCenterPL">
+        <mapping xsi:type="Calculation:AttributeMapping" target="PROFIT_CENTER" source="PROFIT_CENTER"/>
+      </input>
+      <input node="ProfitCenterMaster">
+        <mapping xsi:type="Calculation:AttributeMapping" target="PROFIT_CENTER" source="PROFIT_CENTER_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PC_HIERARCHY_NODE" source="HIERARCHY_NODE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PC_HIERARCHY_LEVEL" source="HIERARCHY_LEVEL"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="RESPONSIBLE_PERSON" source="RESPONSIBLE_PERSON"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DEPARTMENT" source="DEPARTMENT"/>
+      </input>
+      <joinAttribute name="PROFIT_CENTER"/>
+    </calculationView>
+
+    <!-- Aggregation: Calculate Additional KPIs -->
+    <calculationView xsi:type="Calculation:AggregationView" id="Aggregation_KPIs">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PROFIT_CENTER_NAME"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="SEGMENT_NAME"/>
+        <viewAttribute id="SEGMENT_TYPE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="PARENT_PROFIT_CENTER"/>
+        <viewAttribute id="PC_HIERARCHY_NODE"/>
+        <viewAttribute id="PC_HIERARCHY_LEVEL"/>
+        <viewAttribute id="RESPONSIBLE_PERSON"/>
+        <viewAttribute id="DEPARTMENT"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="VERSION"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="ANALYSIS_LEVEL"/>
+        <viewAttribute id="REVENUE_LC" aggregationType="sum"/>
+        <viewAttribute id="REVENUE_TC" aggregationType="sum"/>
+        <viewAttribute id="COGS_LC" aggregationType="sum"/>
+        <viewAttribute id="COGS_TC" aggregationType="sum"/>
+        <viewAttribute id="GROSS_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="GROSS_PROFIT_TC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_EXPENSE_LC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_EXPENSE_TC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="OPERATING_PROFIT_TC" aggregationType="sum"/>
+        <viewAttribute id="GROSS_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="OPERATING_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="COGS_RATIO_PCT" aggregationType="avg"/>
+        <viewAttribute id="OPEX_RATIO_PCT" aggregationType="avg"/>
+        <viewAttribute id="WHATIF_REVENUE_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_COGS_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_OPEX_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_GROSS_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_OPERATING_PROFIT_LC" aggregationType="sum"/>
+        <viewAttribute id="WHATIF_GROSS_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="WHATIF_OPERATING_MARGIN_PCT" aggregationType="avg"/>
+        <viewAttribute id="TRANSACTION_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <!-- Revenue Contribution % (to be calculated with window function simulation) -->
+        <calculatedViewAttribute id="REVENUE_CONTRIBUTION_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>0</formula>
+        </calculatedViewAttribute>
+
+        <!-- Profitability Category -->
+        <calculatedViewAttribute id="PROFITABILITY_CATEGORY" datatype="NVARCHAR" length="20">
+          <formula>CASE
+            WHEN &quot;OPERATING_MARGIN_PCT&quot; >= 20 THEN 'High Performer'
+            WHEN &quot;OPERATING_MARGIN_PCT&quot; >= 10 THEN 'Good'
+            WHEN &quot;OPERATING_MARGIN_PCT&quot; >= 0 THEN 'Average'
+            ELSE 'Needs Improvement'
+          END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Is Profitable Flag -->
+        <calculatedViewAttribute id="IS_PROFITABLE" datatype="INTEGER">
+          <formula>CASE WHEN &quot;OPERATING_PROFIT_LC&quot; > 0 THEN 1 ELSE 0 END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Margin Improvement (What-If vs Actual) -->
+        <calculatedViewAttribute id="MARGIN_IMPROVEMENT_PCT" datatype="DECIMAL" length="7" scale="2">
+          <formula>&quot;WHATIF_OPERATING_MARGIN_PCT&quot; - &quot;OPERATING_MARGIN_PCT&quot;</formula>
+        </calculatedViewAttribute>
+
+        <!-- Profit Improvement (What-If vs Actual) -->
+        <calculatedViewAttribute id="PROFIT_IMPROVEMENT_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;WHATIF_OPERATING_PROFIT_LC&quot; - &quot;OPERATING_PROFIT_LC&quot;</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="Join_ProfitCenterMaster"/>
+    </calculationView>
+
+    <!-- Final Projection with Filters -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_Final"
+                     filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="PROFIT_CENTER_NAME"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="SEGMENT_NAME"/>
+        <viewAttribute id="SEGMENT_TYPE"/>
+        <viewAttribute id="CONTROLLING_AREA"/>
+        <viewAttribute id="PARENT_PROFIT_CENTER"/>
+        <viewAttribute id="PC_HIERARCHY_NODE"/>
+        <viewAttribute id="PC_HIERARCHY_LEVEL"/>
+        <viewAttribute id="RESPONSIBLE_PERSON"/>
+        <viewAttribute id="DEPARTMENT"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="VERSION"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="ANALYSIS_LEVEL"/>
+        <viewAttribute id="PROFITABILITY_CATEGORY"/>
+        <viewAttribute id="IS_PROFITABLE"/>
+        <viewAttribute id="REVENUE_LC"/>
+        <viewAttribute id="REVENUE_TC"/>
+        <viewAttribute id="COGS_LC"/>
+        <viewAttribute id="COGS_TC"/>
+        <viewAttribute id="GROSS_PROFIT_LC"/>
+        <viewAttribute id="GROSS_PROFIT_TC"/>
+        <viewAttribute id="OPERATING_EXPENSE_LC"/>
+        <viewAttribute id="OPERATING_EXPENSE_TC"/>
+        <viewAttribute id="OPERATING_PROFIT_LC"/>
+        <viewAttribute id="OPERATING_PROFIT_TC"/>
+        <viewAttribute id="GROSS_MARGIN_PCT"/>
+        <viewAttribute id="OPERATING_MARGIN_PCT"/>
+        <viewAttribute id="COGS_RATIO_PCT"/>
+        <viewAttribute id="OPEX_RATIO_PCT"/>
+        <viewAttribute id="REVENUE_CONTRIBUTION_PCT"/>
+        <viewAttribute id="WHATIF_REVENUE_LC"/>
+        <viewAttribute id="WHATIF_COGS_LC"/>
+        <viewAttribute id="WHATIF_OPEX_LC"/>
+        <viewAttribute id="WHATIF_GROSS_PROFIT_LC"/>
+        <viewAttribute id="WHATIF_OPERATING_PROFIT_LC"/>
+        <viewAttribute id="WHATIF_GROSS_MARGIN_PCT"/>
+        <viewAttribute id="WHATIF_OPERATING_MARGIN_PCT"/>
+        <viewAttribute id="MARGIN_IMPROVEMENT_PCT"/>
+        <viewAttribute id="PROFIT_IMPROVEMENT_LC"/>
+        <viewAttribute id="TRANSACTION_COUNT"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="Aggregation_KPIs"/>
+      <filter>(&quot;SEGMENT&quot; = '$$IP_SEGMENT_FILTER$$' OR '$$IP_SEGMENT_FILTER$$' = '')</filter>
+    </calculationView>
+  </calculationViews>
+
+  <logicalModel id="Projection_Final">
+    <attributes>
+      <attribute id="COMPANY_CODE" order="1" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Company Code"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="COMPANY_CODE"/>
+      </attribute>
+      <attribute id="FISCAL_YEAR" order="2" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Fiscal Year"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="FISCAL_YEAR"/>
+      </attribute>
+      <attribute id="FISCAL_PERIOD" order="3" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Fiscal Period"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="FISCAL_PERIOD"/>
+      </attribute>
+      <attribute id="PROFIT_CENTER" order="4" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Profit Center"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="PROFIT_CENTER"/>
+      </attribute>
+      <attribute id="PROFIT_CENTER_NAME" order="5" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Profit Center Name"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="PROFIT_CENTER_NAME"/>
+      </attribute>
+      <attribute id="SEGMENT" order="6" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Segment"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="SEGMENT"/>
+      </attribute>
+      <attribute id="SEGMENT_NAME" order="7" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Segment Name"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="SEGMENT_NAME"/>
+      </attribute>
+      <attribute id="SEGMENT_TYPE" order="8" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Segment Type"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="SEGMENT_TYPE"/>
+      </attribute>
+      <attribute id="CONTROLLING_AREA" order="9" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Controlling Area"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="CONTROLLING_AREA"/>
+      </attribute>
+      <attribute id="PARENT_PROFIT_CENTER" order="10" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Parent Profit Center"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="PARENT_PROFIT_CENTER"/>
+      </attribute>
+      <attribute id="PC_HIERARCHY_NODE" order="11" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy Node"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="PC_HIERARCHY_NODE"/>
+      </attribute>
+      <attribute id="PC_HIERARCHY_LEVEL" order="12" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy Level"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="PC_HIERARCHY_LEVEL"/>
+      </attribute>
+      <attribute id="RESPONSIBLE_PERSON" order="13" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Responsible Person"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="RESPONSIBLE_PERSON"/>
+      </attribute>
+      <attribute id="DEPARTMENT" order="14" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Department"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="DEPARTMENT"/>
+      </attribute>
+      <attribute id="LEDGER" order="15" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Ledger"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="LEDGER"/>
+      </attribute>
+      <attribute id="VERSION" order="16" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Version"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="VERSION"/>
+      </attribute>
+      <attribute id="LOCAL_CURRENCY" order="17" semanticType="currencyCode" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Local Currency"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="LOCAL_CURRENCY"/>
+      </attribute>
+      <attribute id="TARGET_CURRENCY" order="18" semanticType="currencyCode" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Target Currency"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="TARGET_CURRENCY"/>
+      </attribute>
+      <attribute id="ANALYSIS_LEVEL" order="19" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Analysis Level"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="ANALYSIS_LEVEL"/>
+      </attribute>
+      <attribute id="PROFITABILITY_CATEGORY" order="20" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Profitability Category"/>
+        <keyMapping columnObjectName="Projection_Final" columnName="PROFITABILITY_CATEGORY"/>
+      </attribute>
+    </attributes>
+
+    <calculatedAttributes/>
+
+    <baseMeasures>
+      <measure id="IS_PROFITABLE" order="21" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Is Profitable (Count)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="IS_PROFITABLE"/>
+      </measure>
+      <measure id="REVENUE_LC" order="22" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Revenue (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="REVENUE_LC"/>
+      </measure>
+      <measure id="REVENUE_TC" order="23" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Revenue (TC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="REVENUE_TC"/>
+      </measure>
+      <measure id="COGS_LC" order="24" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="COGS (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="COGS_LC"/>
+      </measure>
+      <measure id="COGS_TC" order="25" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="COGS (TC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="COGS_TC"/>
+      </measure>
+      <measure id="GROSS_PROFIT_LC" order="26" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Gross Profit (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="GROSS_PROFIT_LC"/>
+      </measure>
+      <measure id="GROSS_PROFIT_TC" order="27" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Gross Profit (TC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="GROSS_PROFIT_TC"/>
+      </measure>
+      <measure id="OPERATING_EXPENSE_LC" order="28" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Operating Expense (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="OPERATING_EXPENSE_LC"/>
+      </measure>
+      <measure id="OPERATING_EXPENSE_TC" order="29" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Operating Expense (TC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="OPERATING_EXPENSE_TC"/>
+      </measure>
+      <measure id="OPERATING_PROFIT_LC" order="30" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Operating Profit (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="OPERATING_PROFIT_LC"/>
+      </measure>
+      <measure id="OPERATING_PROFIT_TC" order="31" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Operating Profit (TC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="OPERATING_PROFIT_TC"/>
+      </measure>
+      <measure id="GROSS_MARGIN_PCT" order="32" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Gross Margin %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="GROSS_MARGIN_PCT"/>
+      </measure>
+      <measure id="OPERATING_MARGIN_PCT" order="33" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Operating Margin %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="OPERATING_MARGIN_PCT"/>
+      </measure>
+      <measure id="COGS_RATIO_PCT" order="34" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="COGS Ratio %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="COGS_RATIO_PCT"/>
+      </measure>
+      <measure id="OPEX_RATIO_PCT" order="35" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="OpEx Ratio %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="OPEX_RATIO_PCT"/>
+      </measure>
+      <measure id="REVENUE_CONTRIBUTION_PCT" order="36" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Revenue Contribution %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="REVENUE_CONTRIBUTION_PCT"/>
+      </measure>
+      <measure id="WHATIF_REVENUE_LC" order="37" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="What-If Revenue (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_REVENUE_LC"/>
+      </measure>
+      <measure id="WHATIF_COGS_LC" order="38" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="What-If COGS (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_COGS_LC"/>
+      </measure>
+      <measure id="WHATIF_OPEX_LC" order="39" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="What-If OpEx (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_OPEX_LC"/>
+      </measure>
+      <measure id="WHATIF_GROSS_PROFIT_LC" order="40" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="What-If Gross Profit (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_GROSS_PROFIT_LC"/>
+      </measure>
+      <measure id="WHATIF_OPERATING_PROFIT_LC" order="41" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="What-If Operating Profit (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_OPERATING_PROFIT_LC"/>
+      </measure>
+      <measure id="WHATIF_GROSS_MARGIN_PCT" order="42" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="What-If Gross Margin %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_GROSS_MARGIN_PCT"/>
+      </measure>
+      <measure id="WHATIF_OPERATING_MARGIN_PCT" order="43" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="What-If Operating Margin %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="WHATIF_OPERATING_MARGIN_PCT"/>
+      </measure>
+      <measure id="MARGIN_IMPROVEMENT_PCT" order="44" aggregationType="avg" measureType="simple">
+        <descriptions defaultDescription="Margin Improvement %"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="MARGIN_IMPROVEMENT_PCT"/>
+      </measure>
+      <measure id="PROFIT_IMPROVEMENT_LC" order="45" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Profit Improvement (LC)"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="PROFIT_IMPROVEMENT_LC"/>
+      </measure>
+      <measure id="TRANSACTION_COUNT" order="46" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Transaction Count"/>
+        <measureMapping columnObjectName="Projection_Final" columnName="TRANSACTION_COUNT"/>
+      </measure>
+    </baseMeasures>
+
+    <calculatedMeasures>
+      <!-- Profitable PC Count -->
+      <measure id="PROFITABLE_PC_COUNT" order="47" aggregationType="sum" measureType="simple" datatype="INTEGER">
+        <descriptions defaultDescription="Profitable PC Count"/>
+        <formula>&quot;IS_PROFITABLE&quot;</formula>
+      </measure>
+
+      <!-- Total Cost (COGS + OpEx) -->
+      <measure id="TOTAL_COST_LC" order="48" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Total Cost (LC)"/>
+        <formula>&quot;COGS_LC&quot; + &quot;OPERATING_EXPENSE_LC&quot;</formula>
+      </measure>
+
+      <!-- What-If Total Cost -->
+      <measure id="WHATIF_TOTAL_COST_LC" order="49" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="What-If Total Cost (LC)"/>
+        <formula>&quot;WHATIF_COGS_LC&quot; + &quot;WHATIF_OPEX_LC&quot;</formula>
+      </measure>
+
+      <!-- Cost Improvement -->
+      <measure id="COST_IMPROVEMENT_LC" order="50" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Cost Improvement (LC)"/>
+        <formula>&quot;COGS_LC&quot; + &quot;OPERATING_EXPENSE_LC&quot; - &quot;WHATIF_COGS_LC&quot; - &quot;WHATIF_OPEX_LC&quot;</formula>
+      </measure>
+    </calculatedMeasures>
+
+    <restrictedMeasures/>
+    <sortAttributes/>
+
+    <localDimensions>
+      <!-- Profit Center Hierarchy -->
+      <localDimension id="ProfitCenterHierarchy">
+        <attributeRef xsi:type="DataFoundation:Attribute">PROFIT_CENTER</attributeRef>
+        <hierarchies>
+          <hierarchy xsi:type="Dimension:ParentChildHierarchy"
+                     id="ProfitCenterHierarchy_ParentChild"
+                     aggregateAllNodes="true"
+                     orphanedNodesHandling="ROOT_NODES"
+                     rootNodeVisibility="ADD_ROOT_NODE"
+                     cacheEnabled="true"
+                     cycleHandling="BREAKUP"
+                     emptyValueIsNull="true">
+            <descriptions defaultDescription="Profit Center Hierarchy"/>
+            <unassignedMemberProperties mode="FALSE"/>
+            <attributeParentPair attribute="PROFIT_CENTER" parentAttribute="PARENT_PROFIT_CENTER"/>
+          </hierarchy>
+        </hierarchies>
+      </localDimension>
+    </localDimensions>
+  </logicalModel>
+
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="328" y="112"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Projection_ProfitCenterPL" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="92" y="496"/>
+        <rectangleSize height="30" width="200"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Join_ProfitCenterMaster" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="208" y="396"/>
+        <rectangleSize height="30" width="200"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Aggregation_KPIs" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="208" y="296"/>
+        <rectangleSize height="30" width="180"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Projection_Final" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="208" y="196"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+    </shapes>
+  </layout>
+
+</Calculation:scenario>

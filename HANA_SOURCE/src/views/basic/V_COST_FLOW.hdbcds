@@ -1,0 +1,456 @@
+namespace financial.views.basic;
+
+using financial.entities::E_JOURNAL_ENTRY_ITEM.JournalEntryItem;
+using financial.entities::E_JOURNAL_ENTRY_ITEM.StatisticalKeyFigure;
+using financial.entities::E_COST_CENTER.CostCenter;
+using financial.entities::E_GL_ACCOUNT.GLAccount;
+using financial.entities::E_FISCAL_PERIOD.FiscalPeriod;
+using financial.entities::E_COMPANY_CODE.CompanyCode;
+
+/**
+ * V_COST_FLOW - Cost Flow Analysis View
+ *
+ * Provides cost flow analysis with:
+ * - Sender/Receiver cost center logic
+ * - Statistical vs. actual postings
+ * - Activity type allocation
+ * - Assessment and distribution tracking
+ *
+ * Layer 2 - Basic CDS View
+ */
+@Analytics.dataCategory: #CUBE
+context V_COST_FLOW {
+
+    /**
+     * Cost Flow Type enumeration
+     */
+    type CostFlowType : String(1) enum {
+        PRIMARY = 'P';      // Primary cost posting
+        SECONDARY = 'S';    // Secondary cost element (allocation)
+        STATISTICAL = 'T';  // Statistical posting
+    };
+
+    /**
+     * Allocation Type
+     */
+    type AllocationType : String(1) enum {
+        ASSESSMENT = 'A';   // Assessment (secondary cost element)
+        DISTRIBUTION = 'D'; // Distribution (primary cost element)
+        PERIODIC = 'P';     // Periodic reposting
+        ACTIVITY = 'V';     // Activity allocation
+    };
+
+    /**
+     * Base Cost Flow - All cost postings with sender/receiver logic
+     */
+    @Analytics.dataCategory: #CUBE
+    define view CostFlowBase
+    as select from JournalEntryItem as JEI
+    inner join GLAccount as GLA
+        on JEI.GL_ACCOUNT = GLA.ACCOUNT_NUMBER
+    inner join CostCenter as CC
+        on JEI.COST_CENTER = CC.COST_CENTER_ID
+        and JEI.POSTING_DATE >= CC.VALID_FROM
+        and JEI.POSTING_DATE <= CC.VALID_TO
+    left outer join CostCenter as PCC
+        on JEI.PARTNER_COST_CENTER = PCC.COST_CENTER_ID
+        and JEI.POSTING_DATE >= PCC.VALID_FROM
+        and JEI.POSTING_DATE <= PCC.VALID_TO
+    inner join CompanyCode as COMP
+        on JEI.COMPANY_CODE = COMP.COMPANY_CODE
+    {
+        // ===== Key Fields =====
+        @Analytics.dimension: true
+        JEI.DOC_NUMBER,
+
+        @Analytics.dimension: true
+        JEI.COMPANY_CODE,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_YEAR,
+
+        @Analytics.dimension: true
+        JEI.FISCAL_PERIOD,
+
+        JEI.LINE_ITEM,
+
+        // ===== Cost Center (Receiver) =====
+        @Analytics.dimension: true
+        JEI.COST_CENTER,
+
+        CC.COST_CENTER_NAME,
+
+        @Analytics.dimension: true
+        CC.COST_CENTER_CATEGORY,
+
+        @Analytics.dimension: true
+        CC.HIERARCHY_NODE as CC_HIERARCHY,
+
+        @Analytics.dimension: true
+        CC.PARENT_COST_CENTER,
+
+        CC.RESPONSIBLE_PERSON,
+
+        @Analytics.dimension: true
+        CC.PROFIT_CENTER as CC_PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        COMP.CONTROLLING_AREA,
+
+        // ===== Partner Cost Center (Sender) =====
+        @Analytics.dimension: true
+        JEI.PARTNER_COST_CENTER as SENDER_COST_CENTER,
+
+        PCC.COST_CENTER_NAME as SENDER_NAME,
+
+        @Analytics.dimension: true
+        PCC.COST_CENTER_CATEGORY as SENDER_CATEGORY,
+
+        PCC.PROFIT_CENTER as SENDER_PROFIT_CENTER,
+
+        // ===== GL Account =====
+        @Analytics.dimension: true
+        JEI.GL_ACCOUNT,
+
+        GLA.ACCOUNT_NAME,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_TYPE,
+
+        @Analytics.dimension: true
+        GLA.ACCOUNT_GROUP,
+
+        // ===== Cost Flow Classification =====
+        // Determine if primary or secondary cost element
+        @Analytics.dimension: true
+        case
+            when GLA.ACCOUNT_TYPE = 'X' and JEI.PARTNER_COST_CENTER is null then 'P'
+            when GLA.ACCOUNT_TYPE = 'X' and JEI.PARTNER_COST_CENTER is not null then 'S'
+            when JEI.IS_STATISTICAL = true then 'T'
+            else 'P'
+        end as COST_FLOW_TYPE,
+
+        // Determine allocation type
+        @Analytics.dimension: true
+        case
+            when JEI.PARTNER_COST_CENTER is not null and GLA.ACCOUNT_GROUP like '4%' then 'A'
+            when JEI.PARTNER_COST_CENTER is not null and GLA.ACCOUNT_GROUP like '6%' then 'D'
+            when JEI.ACTIVITY_TYPE is not null then 'V'
+            when JEI.PARTNER_COST_CENTER is not null then 'P'
+            else null
+        end as ALLOCATION_TYPE,
+
+        // ===== Activity Information =====
+        @Analytics.dimension: true
+        JEI.ACTIVITY_TYPE,
+
+        // ===== Profit Center =====
+        @Analytics.dimension: true
+        JEI.PROFIT_CENTER,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_PROFIT_CENTER,
+
+        // ===== Functional Area =====
+        @Analytics.dimension: true
+        JEI.FUNCTIONAL_AREA,
+
+        @Analytics.dimension: true
+        JEI.PARTNER_FUNCTIONAL_AREA,
+
+        // ===== Internal Order / WBS =====
+        @Analytics.dimension: true
+        JEI.INTERNAL_ORDER,
+
+        @Analytics.dimension: true
+        JEI.WBS_ELEMENT,
+
+        // ===== Currency =====
+        @Semantics.currencyCode: true
+        JEI.LOCAL_CURRENCY,
+
+        @Semantics.currencyCode: true
+        JEI.GROUP_CURRENCY,
+
+        @Semantics.currencyCode: true
+        JEI.TRANSACTION_CURRENCY,
+
+        // ===== Amounts =====
+        @Analytics.dimension: true
+        JEI.DEBIT_CREDIT_IND,
+
+        // Amount in Local Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_LC,
+
+        // Amount in Group Currency
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'GROUP_CURRENCY'
+        @DefaultAggregation: #SUM
+        JEI.AMOUNT_GC,
+
+        // Receiver Amount (positive = cost received)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.DEBIT_CREDIT_IND = 'D' then JEI.AMOUNT_LC
+            when JEI.DEBIT_CREDIT_IND = 'C' then -1 * JEI.AMOUNT_LC
+            else 0
+        end as RECEIVER_AMOUNT_LC,
+
+        // Sender Amount (negative = cost sent, shown as positive)
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        @DefaultAggregation: #SUM
+        case
+            when JEI.PARTNER_COST_CENTER is not null and JEI.DEBIT_CREDIT_IND = 'C' then JEI.AMOUNT_LC
+            when JEI.PARTNER_COST_CENTER is not null and JEI.DEBIT_CREDIT_IND = 'D' then -1 * JEI.AMOUNT_LC
+            else 0
+        end as SENDER_AMOUNT_LC,
+
+        // ===== Quantity =====
+        @Semantics.quantity.unitOfMeasure: 'UNIT_OF_MEASURE'
+        JEI.QUANTITY,
+
+        @Semantics.unitOfMeasure: true
+        JEI.UNIT_OF_MEASURE,
+
+        // ===== Flags =====
+        JEI.IS_STATISTICAL,
+
+        @Analytics.dimension: true
+        JEI.LEDGER,
+
+        @Analytics.dimension: true
+        JEI.VERSION,
+
+        // ===== Dates =====
+        JEI.POSTING_DATE,
+
+        // ===== Line Count =====
+        @Analytics.measure: true
+        @DefaultAggregation: #SUM
+        1 as POSTING_COUNT
+    }
+    where GLA.ACCOUNT_TYPE = 'X';  // Expense accounts only
+
+    /**
+     * Cost Flow with Sender/Receiver Union
+     * Creates symmetric view where same posting appears for both sender and receiver
+     */
+    @Analytics.dataCategory: #CUBE
+    define view CostFlowSymmetric
+    as select from CostFlowBase as CFB
+    {
+        CFB.DOC_NUMBER,
+        CFB.COMPANY_CODE,
+        CFB.FISCAL_YEAR,
+        CFB.FISCAL_PERIOD,
+        CFB.LINE_ITEM,
+        CFB.CONTROLLING_AREA,
+
+        -- Receiver perspective
+        'R' as FLOW_DIRECTION,
+        CFB.COST_CENTER,
+        CFB.COST_CENTER_NAME,
+        CFB.COST_CENTER_CATEGORY,
+        CFB.CC_HIERARCHY,
+        CFB.PARENT_COST_CENTER,
+        CFB.CC_PROFIT_CENTER as PROFIT_CENTER,
+
+        -- Counterparty (sender)
+        CFB.SENDER_COST_CENTER as COUNTERPARTY_COST_CENTER,
+        CFB.SENDER_NAME as COUNTERPARTY_NAME,
+        CFB.SENDER_PROFIT_CENTER as COUNTERPARTY_PROFIT_CENTER,
+
+        CFB.GL_ACCOUNT,
+        CFB.ACCOUNT_NAME,
+        CFB.ACCOUNT_TYPE,
+        CFB.COST_FLOW_TYPE,
+        CFB.ALLOCATION_TYPE,
+        CFB.ACTIVITY_TYPE,
+        CFB.LOCAL_CURRENCY,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        CFB.RECEIVER_AMOUNT_LC as AMOUNT_LC,
+
+        CFB.QUANTITY,
+        CFB.UNIT_OF_MEASURE,
+        CFB.IS_STATISTICAL,
+        CFB.LEDGER,
+        CFB.VERSION,
+        CFB.POSTING_DATE,
+        CFB.POSTING_COUNT
+    }
+
+    union all
+
+    select from CostFlowBase as CFB
+    {
+        CFB.DOC_NUMBER,
+        CFB.COMPANY_CODE,
+        CFB.FISCAL_YEAR,
+        CFB.FISCAL_PERIOD,
+        CFB.LINE_ITEM,
+        CFB.CONTROLLING_AREA,
+
+        -- Sender perspective
+        'S' as FLOW_DIRECTION,
+        CFB.SENDER_COST_CENTER as COST_CENTER,
+        CFB.SENDER_NAME as COST_CENTER_NAME,
+        CFB.SENDER_CATEGORY as COST_CENTER_CATEGORY,
+        cast(null as String(20)) as CC_HIERARCHY,
+        cast(null as String(10)) as PARENT_COST_CENTER,
+        CFB.SENDER_PROFIT_CENTER as PROFIT_CENTER,
+
+        -- Counterparty (receiver)
+        CFB.COST_CENTER as COUNTERPARTY_COST_CENTER,
+        CFB.COST_CENTER_NAME as COUNTERPARTY_NAME,
+        CFB.CC_PROFIT_CENTER as COUNTERPARTY_PROFIT_CENTER,
+
+        CFB.GL_ACCOUNT,
+        CFB.ACCOUNT_NAME,
+        CFB.ACCOUNT_TYPE,
+        CFB.COST_FLOW_TYPE,
+        CFB.ALLOCATION_TYPE,
+        CFB.ACTIVITY_TYPE,
+        CFB.LOCAL_CURRENCY,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        CFB.SENDER_AMOUNT_LC as AMOUNT_LC,
+
+        CFB.QUANTITY,
+        CFB.UNIT_OF_MEASURE,
+        CFB.IS_STATISTICAL,
+        CFB.LEDGER,
+        CFB.VERSION,
+        CFB.POSTING_DATE,
+        CFB.POSTING_COUNT
+    }
+    where CFB.SENDER_COST_CENTER is not null;
+
+    /**
+     * Cost Flow Summary by Cost Center and Period
+     */
+    @Analytics.dataCategory: #CUBE
+    define view CostFlowSummary
+    as select from CostFlowSymmetric as CFS
+    {
+        CFS.COMPANY_CODE,
+        CFS.CONTROLLING_AREA,
+        CFS.FISCAL_YEAR,
+        CFS.FISCAL_PERIOD,
+        CFS.COST_CENTER,
+        CFS.COST_CENTER_NAME,
+        CFS.COST_CENTER_CATEGORY,
+        CFS.PROFIT_CENTER,
+        CFS.FLOW_DIRECTION,
+        CFS.COST_FLOW_TYPE,
+        CFS.ALLOCATION_TYPE,
+        CFS.GL_ACCOUNT,
+        CFS.ACCOUNT_NAME,
+        CFS.ACTIVITY_TYPE,
+        CFS.LEDGER,
+        CFS.VERSION,
+        CFS.LOCAL_CURRENCY,
+        CFS.IS_STATISTICAL,
+
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(CFS.AMOUNT_LC) as TOTAL_AMOUNT_LC,
+
+        @Analytics.measure: true
+        sum(CFS.QUANTITY) as TOTAL_QUANTITY,
+
+        @Analytics.measure: true
+        sum(CFS.POSTING_COUNT) as POSTING_COUNT,
+
+        -- Primary costs only
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when CFS.COST_FLOW_TYPE = 'P' then CFS.AMOUNT_LC else 0 end) as PRIMARY_COST_LC,
+
+        -- Secondary costs only
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when CFS.COST_FLOW_TYPE = 'S' then CFS.AMOUNT_LC else 0 end) as SECONDARY_COST_LC,
+
+        -- Assessment costs
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when CFS.ALLOCATION_TYPE = 'A' then CFS.AMOUNT_LC else 0 end) as ASSESSMENT_LC,
+
+        -- Distribution costs
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when CFS.ALLOCATION_TYPE = 'D' then CFS.AMOUNT_LC else 0 end) as DISTRIBUTION_LC,
+
+        -- Activity allocation
+        @Analytics.measure: true
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        sum(case when CFS.ALLOCATION_TYPE = 'V' then CFS.AMOUNT_LC else 0 end) as ACTIVITY_ALLOC_LC
+    }
+    group by
+        CFS.COMPANY_CODE,
+        CFS.CONTROLLING_AREA,
+        CFS.FISCAL_YEAR,
+        CFS.FISCAL_PERIOD,
+        CFS.COST_CENTER,
+        CFS.COST_CENTER_NAME,
+        CFS.COST_CENTER_CATEGORY,
+        CFS.PROFIT_CENTER,
+        CFS.FLOW_DIRECTION,
+        CFS.COST_FLOW_TYPE,
+        CFS.ALLOCATION_TYPE,
+        CFS.GL_ACCOUNT,
+        CFS.ACCOUNT_NAME,
+        CFS.ACTIVITY_TYPE,
+        CFS.LEDGER,
+        CFS.VERSION,
+        CFS.LOCAL_CURRENCY,
+        CFS.IS_STATISTICAL;
+
+    /**
+     * Statistical Key Figures for Allocation Bases
+     */
+    @Analytics.dataCategory: #CUBE
+    define view StatisticalKeyFigures
+    as select from StatisticalKeyFigure as SKF
+    inner join CostCenter as CC
+        on SKF.COST_CENTER = CC.COST_CENTER_ID
+        and SKF.POSTING_DATE >= CC.VALID_FROM
+        and SKF.POSTING_DATE <= CC.VALID_TO
+    {
+        SKF.DOC_NUMBER,
+        SKF.COMPANY_CODE,
+        SKF.FISCAL_YEAR,
+        SKF.FISCAL_PERIOD,
+        SKF.LINE_ITEM,
+
+        @Analytics.dimension: true
+        SKF.STAT_KEY_FIGURE,
+
+        @Analytics.dimension: true
+        SKF.COST_CENTER,
+
+        CC.COST_CENTER_NAME,
+
+        @Analytics.dimension: true
+        SKF.PROFIT_CENTER,
+
+        SKF.POSTING_DATE,
+
+        @Semantics.quantity.unitOfMeasure: 'UNIT_OF_MEASURE'
+        @Analytics.measure: true
+        SKF.QUANTITY,
+
+        @Semantics.unitOfMeasure: true
+        SKF.UNIT_OF_MEASURE
+    };
+
+};

@@ -1,0 +1,177 @@
+namespace financial.entities;
+
+/**
+ * Journal Entry Header
+ * Document-level information for financial postings
+ */
+@Analytics.dataCategory: #FACT
+context E_JOURNAL_ENTRY {
+
+    /**
+     * Document Type enumeration
+     */
+    type DocumentType : String(2) enum {
+        INVOICE = 'RE';
+        PAYMENT = 'ZP';
+        TRANSFER = 'SA';
+        ACCRUAL = 'AB';
+        CLEARING = 'AB';
+        REVERSAL = 'ST';
+        OPENING = 'EB';
+        CLOSING = 'CL';
+    };
+
+    /**
+     * Document Status
+     */
+    type DocumentStatus : String(1) enum {
+        POSTED = 'P';
+        PARKED = 'V';
+        HELD = 'H';
+        REVERSED = 'R';
+        CLEARED = 'C';
+    };
+
+    /**
+     * Journal Entry Header Entity
+     */
+    @Analytics.dataCategory: #FACT
+    entity JournalEntry {
+        // Primary key - composite key for document identification
+        @Semantics.businessKey: true
+        key DOC_NUMBER          : String(10) not null;
+
+        @Analytics.dimension: true
+        key COMPANY_CODE        : String(4) not null;
+
+        @Analytics.dimension: true
+        key FISCAL_YEAR         : String(4) not null;
+
+        // Fiscal period information
+        @Analytics.dimension: true
+        FISCAL_PERIOD           : String(3) not null;
+
+        // Document dates
+        @Semantics.businessDate.at: true
+        POSTING_DATE            : LocalDate not null;
+
+        DOCUMENT_DATE           : LocalDate not null;
+
+        ENTRY_DATE              : LocalDate;
+
+        VALUE_DATE              : LocalDate;
+
+        // Document classification
+        @Analytics.dimension: true
+        DOC_TYPE                : DocumentType not null;
+
+        // Document header text/reference
+        REFERENCE               : String(16);
+
+        HEADER_TEXT             : String(25);
+
+        // Document status
+        DOC_STATUS              : DocumentStatus default 'P';
+
+        // Reversal information
+        IS_REVERSAL             : Boolean default false;
+
+        REVERSAL_REASON         : String(2);
+
+        REVERSED_DOC_NUMBER     : String(10);
+
+        REVERSAL_DATE           : LocalDate;
+
+        // Source information
+        @Analytics.dimension: true
+        LEDGER                  : String(4) default '0L';
+
+        @Analytics.dimension: true
+        LEDGER_GROUP            : String(4);
+
+        // Transaction type for controlling
+        TRANSACTION_TYPE        : String(3);
+
+        // Reference transaction
+        REF_TRANSACTION         : String(10);
+
+        REF_DOC_NUMBER          : String(10);
+
+        // Currency information at header level
+        @Semantics.currencyCode: true
+        TRANSACTION_CURRENCY    : String(3);
+
+        @Semantics.currencyCode: true
+        LOCAL_CURRENCY          : String(3);
+
+        @Semantics.currencyCode: true
+        GROUP_CURRENCY          : String(3);
+
+        // Exchange rates used
+        EXCHANGE_RATE_LC        : Decimal(14,6);
+
+        EXCHANGE_RATE_GC        : Decimal(14,6);
+
+        // Total amounts (calculated from items)
+        @Semantics.amount.currencyCode: 'TRANSACTION_CURRENCY'
+        TOTAL_DEBIT_TC          : Decimal(23,2);
+
+        @Semantics.amount.currencyCode: 'TRANSACTION_CURRENCY'
+        TOTAL_CREDIT_TC         : Decimal(23,2);
+
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        TOTAL_DEBIT_LC          : Decimal(23,2);
+
+        @Semantics.amount.currencyCode: 'LOCAL_CURRENCY'
+        TOTAL_CREDIT_LC         : Decimal(23,2);
+
+        // Intercompany information
+        @Analytics.dimension: true
+        TRADING_PARTNER         : String(6);
+
+        // User and timestamp
+        @Semantics.user.createdBy: true
+        CREATED_BY              : String(12);
+
+        @Semantics.systemDateTime.createdAt: true
+        CREATED_AT              : UTCTimestamp;
+
+        @Semantics.user.lastChangedBy: true
+        CHANGED_BY              : String(12);
+
+        @Semantics.systemDateTime.lastChangedAt: true
+        CHANGED_AT              : UTCTimestamp;
+
+        // Approval workflow
+        APPROVAL_STATUS         : String(1);
+
+        APPROVED_BY             : String(12);
+
+        APPROVED_AT             : UTCTimestamp;
+
+        // Source system reference
+        SOURCE_SYSTEM           : String(10);
+
+        BATCH_ID                : String(20);
+    };
+
+    /**
+     * Parked Document Header
+     * For documents not yet posted
+     */
+    entity ParkedJournalEntry {
+        key DOC_NUMBER          : String(10) not null;
+        key COMPANY_CODE        : String(4) not null;
+        key FISCAL_YEAR         : String(4) not null;
+
+        PARKED_BY               : String(12);
+        PARKED_AT               : UTCTimestamp;
+
+        REASON_FOR_PARKING      : String(100);
+
+        // Link to posted document if completed
+        POSTED_DOC_NUMBER       : String(10);
+        POSTED_AT               : UTCTimestamp;
+    };
+
+};

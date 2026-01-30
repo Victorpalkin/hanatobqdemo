@@ -1,0 +1,547 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                      id="financial.calculationviews::CV_FINANCIAL_STATEMENT"
+                      applyPrivilegeType="NONE"
+                      dataCategory="CUBE"
+                      schemaVersion="3.0"
+                      hierarchyGeneration="SQL"
+                      outputViewType="Aggregation"
+                      cacheInvalidationPeriod="NONE"
+                      enforceSqlExecution="false">
+
+  <descriptions defaultDescription="Financial Statement Report - Balance Sheet and Income Statement"/>
+
+  <localVariables>
+    <!-- Input Parameters for Report Configuration -->
+    <variable id="IP_FISCAL_YEAR" parameter="true">
+      <descriptions defaultDescription="Fiscal Year"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_FISCAL_PERIOD" parameter="true">
+      <descriptions defaultDescription="Fiscal Period"/>
+      <variableProperties datatype="NVARCHAR" length="3" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_COMPANY_CODE" parameter="true">
+      <descriptions defaultDescription="Company Code"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange/>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_TARGET_CURRENCY" parameter="true">
+      <descriptions defaultDescription="Target Currency for Conversion"/>
+      <variableProperties datatype="NVARCHAR" length="3" mandatory="true">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>USD</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_HIERARCHY_ID" parameter="true">
+      <descriptions defaultDescription="Financial Statement Hierarchy"/>
+      <variableProperties datatype="NVARCHAR" length="20" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>FS_STANDARD</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+
+    <variable id="IP_LEDGER" parameter="true">
+      <descriptions defaultDescription="Ledger"/>
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+        <defaultRange>
+          <mask>0L</mask>
+        </defaultRange>
+      </variableProperties>
+    </variable>
+  </localVariables>
+
+  <variableMappings>
+    <!-- Map variables to underlying views -->
+    <mapping xsi:type="Variable:VariableMapping" dataSource="TrialBalanceData">
+      <targetVariable name="IP_COMPANY_CODE" resourceUri="financial.views.analytical::AN_TRIAL_BALANCE.TrialBalanceWithHierarchy"/>
+      <localVariable>IP_COMPANY_CODE</localVariable>
+    </mapping>
+    <mapping xsi:type="Variable:VariableMapping" dataSource="TrialBalanceData">
+      <targetVariable name="IP_FISCAL_YEAR" resourceUri="financial.views.analytical::AN_TRIAL_BALANCE.TrialBalanceWithHierarchy"/>
+      <localVariable>IP_FISCAL_YEAR</localVariable>
+    </mapping>
+    <mapping xsi:type="Variable:VariableMapping" dataSource="TrialBalanceData">
+      <targetVariable name="IP_FISCAL_PERIOD" resourceUri="financial.views.analytical::AN_TRIAL_BALANCE.TrialBalanceWithHierarchy"/>
+      <localVariable>IP_FISCAL_PERIOD</localVariable>
+    </mapping>
+    <mapping xsi:type="Variable:VariableMapping" dataSource="TrialBalanceData">
+      <targetVariable name="IP_TARGET_CURRENCY" resourceUri="financial.views.analytical::AN_TRIAL_BALANCE.TrialBalanceWithHierarchy"/>
+      <localVariable>IP_TARGET_CURRENCY</localVariable>
+    </mapping>
+    <mapping xsi:type="Variable:VariableMapping" dataSource="TrialBalanceData">
+      <targetVariable name="IP_HIERARCHY_ID" resourceUri="financial.views.analytical::AN_TRIAL_BALANCE.TrialBalanceWithHierarchy"/>
+      <localVariable>IP_HIERARCHY_ID</localVariable>
+    </mapping>
+  </variableMappings>
+
+  <dataSources>
+    <!-- Trial Balance with Hierarchy Data -->
+    <DataSource id="TrialBalanceData">
+      <resourceUri>financial.views.analytical::AN_TRIAL_BALANCE.TrialBalanceWithHierarchy</resourceUri>
+    </DataSource>
+
+    <!-- Account Hierarchy for Star Join -->
+    <DataSource id="AccountHierarchy">
+      <resourceUri>financial.entities::E_ACCOUNT_HIERARCHY.HierarchyNode</resourceUri>
+    </DataSource>
+
+    <!-- GL Account Master -->
+    <DataSource id="GLAccountMaster">
+      <resourceUri>financial.entities::E_GL_ACCOUNT.GLAccount</resourceUri>
+    </DataSource>
+  </dataSources>
+
+  <snapshotProcedures/>
+
+  <calculationViews>
+    <!-- Projection Node: Select required fields from Trial Balance -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_TrialBalance">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="GL_ACCOUNT"/>
+        <viewAttribute id="ACCOUNT_NAME"/>
+        <viewAttribute id="ACCOUNT_TYPE"/>
+        <viewAttribute id="ACCOUNT_GROUP"/>
+        <viewAttribute id="FS_ITEM"/>
+        <viewAttribute id="BS_PL_INDICATOR"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="NODE_ID"/>
+        <viewAttribute id="NODE_NAME"/>
+        <viewAttribute id="PARENT_NODE_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="FS_LINE_ITEM"/>
+        <viewAttribute id="HIERARCHY_PATH"/>
+        <viewAttribute id="OPENING_BALANCE_LC"/>
+        <viewAttribute id="OPENING_BALANCE_TC"/>
+        <viewAttribute id="PERIOD_DEBIT_LC"/>
+        <viewAttribute id="PERIOD_DEBIT_TC"/>
+        <viewAttribute id="PERIOD_CREDIT_LC"/>
+        <viewAttribute id="PERIOD_CREDIT_TC"/>
+        <viewAttribute id="PERIOD_MOVEMENT_LC"/>
+        <viewAttribute id="PERIOD_MOVEMENT_TC"/>
+        <viewAttribute id="CLOSING_BALANCE_LC"/>
+        <viewAttribute id="CLOSING_BALANCE_TC"/>
+        <viewAttribute id="TRANSACTION_COUNT"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <!-- Report Type: Balance Sheet or Income Statement -->
+        <calculatedViewAttribute id="REPORT_TYPE" datatype="NVARCHAR" length="20">
+          <formula>CASE &quot;BS_PL_INDICATOR&quot;
+            WHEN 'B' THEN 'Balance Sheet'
+            WHEN 'P' THEN 'Income Statement'
+            ELSE 'Other'
+          END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Statement Section -->
+        <calculatedViewAttribute id="STATEMENT_SECTION" datatype="NVARCHAR" length="30">
+          <formula>CASE &quot;ACCOUNT_TYPE&quot;
+            WHEN 'A' THEN 'Assets'
+            WHEN 'L' THEN 'Liabilities'
+            WHEN 'E' THEN 'Equity'
+            WHEN 'R' THEN 'Revenue'
+            WHEN 'X' THEN 'Expenses'
+            ELSE 'Other'
+          END</formula>
+        </calculatedViewAttribute>
+
+        <!-- Period Key for Time Intelligence -->
+        <calculatedViewAttribute id="PERIOD_KEY" datatype="NVARCHAR" length="7">
+          <formula>&quot;FISCAL_YEAR&quot; || &quot;FISCAL_PERIOD&quot;</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="TrialBalanceData"/>
+    </calculationView>
+
+    <!-- Projection Node: Account Hierarchy -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_Hierarchy">
+      <viewAttributes>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="NODE_ID"/>
+        <viewAttribute id="NODE_NAME"/>
+        <viewAttribute id="PARENT_NODE_ID"/>
+        <viewAttribute id="NODE_TYPE"/>
+        <viewAttribute id="LEVEL"/>
+        <viewAttribute id="FS_LINE_ITEM"/>
+        <viewAttribute id="SIGN_INDICATOR"/>
+        <viewAttribute id="LEFT_VALUE"/>
+        <viewAttribute id="RIGHT_VALUE"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="AccountHierarchy"/>
+    </calculationView>
+
+    <!-- Star Join: Combine Trial Balance with Hierarchy -->
+    <calculationView xsi:type="Calculation:StarJoinView" id="StarJoin_FinancialStatement"
+                     joinType="leftOuter"
+                     cardinality="CN_N">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="GL_ACCOUNT"/>
+        <viewAttribute id="ACCOUNT_NAME"/>
+        <viewAttribute id="ACCOUNT_TYPE"/>
+        <viewAttribute id="ACCOUNT_GROUP"/>
+        <viewAttribute id="FS_ITEM"/>
+        <viewAttribute id="BS_PL_INDICATOR"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="COST_CENTER"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="NODE_ID"/>
+        <viewAttribute id="NODE_NAME"/>
+        <viewAttribute id="PARENT_NODE_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="FS_LINE_ITEM"/>
+        <viewAttribute id="HIERARCHY_PATH"/>
+        <viewAttribute id="REPORT_TYPE"/>
+        <viewAttribute id="STATEMENT_SECTION"/>
+        <viewAttribute id="PERIOD_KEY"/>
+        <viewAttribute id="OPENING_BALANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="OPENING_BALANCE_TC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_DEBIT_LC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_DEBIT_TC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_CREDIT_LC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_CREDIT_TC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_MOVEMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_MOVEMENT_TC" aggregationType="sum"/>
+        <viewAttribute id="CLOSING_BALANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="CLOSING_BALANCE_TC" aggregationType="sum"/>
+        <viewAttribute id="TRANSACTION_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <!-- Net Balance (Debits - Credits) for validation -->
+        <calculatedViewAttribute id="NET_BALANCE_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>&quot;PERIOD_DEBIT_LC&quot; - &quot;PERIOD_CREDIT_LC&quot;</formula>
+        </calculatedViewAttribute>
+
+        <!-- Absolute Balance for Total Assets/Liabilities -->
+        <calculatedViewAttribute id="ABSOLUTE_BALANCE_LC" datatype="DECIMAL" length="23" scale="2">
+          <formula>ABS(&quot;CLOSING_BALANCE_LC&quot;)</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="Projection_TrialBalance">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COMPANY_CODE" source="COMPANY_CODE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="GL_ACCOUNT" source="GL_ACCOUNT"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="NODE_ID" source="NODE_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_ID" source="HIERARCHY_ID"/>
+      </input>
+      <input node="Projection_Hierarchy">
+        <mapping xsi:type="Calculation:AttributeMapping" target="NODE_ID" source="NODE_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HIERARCHY_ID" source="HIERARCHY_ID"/>
+      </input>
+      <joinAttribute name="NODE_ID"/>
+      <joinAttribute name="HIERARCHY_ID"/>
+    </calculationView>
+
+    <!-- Aggregation Node: Final Aggregation -->
+    <calculationView xsi:type="Calculation:AggregationView" id="Aggregation_Final">
+      <viewAttributes>
+        <viewAttribute id="COMPANY_CODE"/>
+        <viewAttribute id="FISCAL_YEAR"/>
+        <viewAttribute id="FISCAL_PERIOD"/>
+        <viewAttribute id="PERIOD_KEY"/>
+        <viewAttribute id="REPORT_TYPE"/>
+        <viewAttribute id="STATEMENT_SECTION"/>
+        <viewAttribute id="HIERARCHY_ID"/>
+        <viewAttribute id="NODE_ID"/>
+        <viewAttribute id="NODE_NAME"/>
+        <viewAttribute id="PARENT_NODE_ID"/>
+        <viewAttribute id="HIERARCHY_LEVEL"/>
+        <viewAttribute id="FS_LINE_ITEM"/>
+        <viewAttribute id="GL_ACCOUNT"/>
+        <viewAttribute id="ACCOUNT_NAME"/>
+        <viewAttribute id="ACCOUNT_TYPE"/>
+        <viewAttribute id="PROFIT_CENTER"/>
+        <viewAttribute id="SEGMENT"/>
+        <viewAttribute id="LEDGER"/>
+        <viewAttribute id="LOCAL_CURRENCY"/>
+        <viewAttribute id="TARGET_CURRENCY"/>
+        <viewAttribute id="OPENING_BALANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="OPENING_BALANCE_TC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_DEBIT_LC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_CREDIT_LC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_MOVEMENT_LC" aggregationType="sum"/>
+        <viewAttribute id="PERIOD_MOVEMENT_TC" aggregationType="sum"/>
+        <viewAttribute id="CLOSING_BALANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="CLOSING_BALANCE_TC" aggregationType="sum"/>
+        <viewAttribute id="NET_BALANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="ABSOLUTE_BALANCE_LC" aggregationType="sum"/>
+        <viewAttribute id="TRANSACTION_COUNT" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <restrictedColumns/>
+      <input node="StarJoin_FinancialStatement"/>
+    </calculationView>
+  </calculationViews>
+
+  <logicalModel id="Aggregation_Final">
+    <attributes>
+      <attribute id="COMPANY_CODE" order="1" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Company Code"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="COMPANY_CODE"/>
+      </attribute>
+      <attribute id="FISCAL_YEAR" order="2" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Fiscal Year"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="FISCAL_YEAR"/>
+      </attribute>
+      <attribute id="FISCAL_PERIOD" order="3" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Fiscal Period"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="FISCAL_PERIOD"/>
+      </attribute>
+      <attribute id="PERIOD_KEY" order="4" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Period Key"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="PERIOD_KEY"/>
+      </attribute>
+      <attribute id="REPORT_TYPE" order="5" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Report Type"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="REPORT_TYPE"/>
+      </attribute>
+      <attribute id="STATEMENT_SECTION" order="6" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Statement Section"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="STATEMENT_SECTION"/>
+      </attribute>
+      <attribute id="HIERARCHY_ID" order="7" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy ID"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="HIERARCHY_ID"/>
+      </attribute>
+      <attribute id="NODE_ID" order="8" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy Node"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="NODE_ID"/>
+      </attribute>
+      <attribute id="NODE_NAME" order="9" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Node Name"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="NODE_NAME"/>
+      </attribute>
+      <attribute id="PARENT_NODE_ID" order="10" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Parent Node"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="PARENT_NODE_ID"/>
+      </attribute>
+      <attribute id="HIERARCHY_LEVEL" order="11" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Hierarchy Level"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="HIERARCHY_LEVEL"/>
+      </attribute>
+      <attribute id="FS_LINE_ITEM" order="12" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="FS Line Item"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="FS_LINE_ITEM"/>
+      </attribute>
+      <attribute id="GL_ACCOUNT" order="13" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="GL Account"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="GL_ACCOUNT"/>
+      </attribute>
+      <attribute id="ACCOUNT_NAME" order="14" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Account Name"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="ACCOUNT_NAME"/>
+      </attribute>
+      <attribute id="ACCOUNT_TYPE" order="15" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Account Type"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="ACCOUNT_TYPE"/>
+      </attribute>
+      <attribute id="PROFIT_CENTER" order="16" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Profit Center"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="PROFIT_CENTER"/>
+      </attribute>
+      <attribute id="SEGMENT" order="17" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Segment"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="SEGMENT"/>
+      </attribute>
+      <attribute id="LEDGER" order="18" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Ledger"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="LEDGER"/>
+      </attribute>
+      <attribute id="LOCAL_CURRENCY" order="19" semanticType="currencyCode" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Local Currency"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="LOCAL_CURRENCY"/>
+      </attribute>
+      <attribute id="TARGET_CURRENCY" order="20" semanticType="currencyCode" displayAttribute="false" attributeHierarchyActive="false">
+        <descriptions defaultDescription="Target Currency"/>
+        <keyMapping columnObjectName="Aggregation_Final" columnName="TARGET_CURRENCY"/>
+      </attribute>
+    </attributes>
+
+    <calculatedAttributes/>
+
+    <baseMeasures>
+      <measure id="OPENING_BALANCE_LC" order="21" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Opening Balance (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="OPENING_BALANCE_LC"/>
+      </measure>
+      <measure id="OPENING_BALANCE_TC" order="22" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Opening Balance (TC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="OPENING_BALANCE_TC"/>
+      </measure>
+      <measure id="PERIOD_DEBIT_LC" order="23" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Period Debit (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PERIOD_DEBIT_LC"/>
+      </measure>
+      <measure id="PERIOD_CREDIT_LC" order="24" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Period Credit (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PERIOD_CREDIT_LC"/>
+      </measure>
+      <measure id="PERIOD_MOVEMENT_LC" order="25" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Period Movement (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PERIOD_MOVEMENT_LC"/>
+      </measure>
+      <measure id="PERIOD_MOVEMENT_TC" order="26" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Period Movement (TC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="PERIOD_MOVEMENT_TC"/>
+      </measure>
+      <measure id="CLOSING_BALANCE_LC" order="27" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Closing Balance (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="CLOSING_BALANCE_LC"/>
+      </measure>
+      <measure id="CLOSING_BALANCE_TC" order="28" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Closing Balance (TC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="CLOSING_BALANCE_TC"/>
+      </measure>
+      <measure id="NET_BALANCE_LC" order="29" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Net Balance (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="NET_BALANCE_LC"/>
+      </measure>
+      <measure id="ABSOLUTE_BALANCE_LC" order="30" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Absolute Balance (LC)"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="ABSOLUTE_BALANCE_LC"/>
+      </measure>
+      <measure id="TRANSACTION_COUNT" order="31" aggregationType="sum" measureType="simple">
+        <descriptions defaultDescription="Transaction Count"/>
+        <measureMapping columnObjectName="Aggregation_Final" columnName="TRANSACTION_COUNT"/>
+      </measure>
+    </baseMeasures>
+
+    <calculatedMeasures>
+      <!-- Restricted Measure: Current Assets -->
+      <measure id="CURRENT_ASSETS" order="32" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Current Assets"/>
+        <formula>&quot;CLOSING_BALANCE_LC&quot;</formula>
+        <restrictionFilter>&quot;ACCOUNT_TYPE&quot; = 'A' AND &quot;FS_LINE_ITEM&quot; LIKE 'CURRENT%'</restrictionFilter>
+      </measure>
+
+      <!-- Restricted Measure: Current Liabilities -->
+      <measure id="CURRENT_LIABILITIES" order="33" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Current Liabilities"/>
+        <formula>&quot;CLOSING_BALANCE_LC&quot;</formula>
+        <restrictionFilter>&quot;ACCOUNT_TYPE&quot; = 'L' AND &quot;FS_LINE_ITEM&quot; LIKE 'CURRENT%'</restrictionFilter>
+      </measure>
+
+      <!-- Working Capital -->
+      <measure id="WORKING_CAPITAL" order="34" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Working Capital"/>
+        <formula>&quot;CURRENT_ASSETS&quot; - &quot;CURRENT_LIABILITIES&quot;</formula>
+      </measure>
+
+      <!-- Total Assets -->
+      <measure id="TOTAL_ASSETS" order="35" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Total Assets"/>
+        <formula>&quot;CLOSING_BALANCE_LC&quot;</formula>
+        <restrictionFilter>&quot;ACCOUNT_TYPE&quot; = 'A'</restrictionFilter>
+      </measure>
+
+      <!-- Total Liabilities -->
+      <measure id="TOTAL_LIABILITIES" order="36" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Total Liabilities"/>
+        <formula>ABS(&quot;CLOSING_BALANCE_LC&quot;)</formula>
+        <restrictionFilter>&quot;ACCOUNT_TYPE&quot; = 'L'</restrictionFilter>
+      </measure>
+
+      <!-- Total Equity -->
+      <measure id="TOTAL_EQUITY" order="37" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Total Equity"/>
+        <formula>ABS(&quot;CLOSING_BALANCE_LC&quot;)</formula>
+        <restrictionFilter>&quot;ACCOUNT_TYPE&quot; = 'E'</restrictionFilter>
+      </measure>
+
+      <!-- Balance Sheet Check (Assets = Liabilities + Equity) -->
+      <measure id="BALANCE_CHECK" order="38" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="23" scale="2">
+        <descriptions defaultDescription="Balance Check"/>
+        <formula>&quot;TOTAL_ASSETS&quot; - &quot;TOTAL_LIABILITIES&quot; - &quot;TOTAL_EQUITY&quot;</formula>
+      </measure>
+    </calculatedMeasures>
+
+    <restrictedMeasures/>
+
+    <sortAttributes/>
+
+    <localDimensions>
+      <!-- Account Hierarchy Definition -->
+      <localDimension id="AccountHierarchy">
+        <attributeRef xsi:type="DataFoundation:Attribute">NODE_ID</attributeRef>
+        <hierarchies>
+          <hierarchy xsi:type="Dimension:ParentChildHierarchy"
+                     id="AccountHierarchy_ParentChild"
+                     aggregateAllNodes="true"
+                     orphanedNodesHandling="ROOT_NODES"
+                     rootNodeVisibility="ADD_ROOT_NODE_IF_DEFINED"
+                     cacheEnabled="true"
+                     cycleHandling="BREAKUP"
+                     emptyValueIsNull="true">
+            <descriptions defaultDescription="Account Hierarchy"/>
+            <unassignedMemberProperties mode="FALSE"/>
+            <attributeParentPair attribute="NODE_ID" parentAttribute="PARENT_NODE_ID"/>
+          </hierarchy>
+        </hierarchies>
+      </localDimension>
+    </localDimensions>
+  </logicalModel>
+
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="328" y="112"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Projection_TrialBalance" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="92" y="496"/>
+        <rectangleSize height="30" width="180"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Projection_Hierarchy" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="322" y="496"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+      <shape expanded="true" modelObjectName="StarJoin_FinancialStatement" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="208" y="356"/>
+        <rectangleSize height="30" width="200"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Aggregation_Final" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="208" y="217"/>
+        <rectangleSize height="30" width="160"/>
+      </shape>
+    </shapes>
+  </layout>
+
+</Calculation:scenario>
